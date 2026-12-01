@@ -13,7 +13,7 @@ export function ComposerForm(
       class="chat-form flex min-w-0 flex-col"
       classList={{
         "relative items-end": local.compact,
-        "w-full max-w-[66rem] rounded-[1.25rem] border border-border bg-glass p-1.5 backdrop-blur-md focus-within:border-accent":
+        "@container/composer w-full max-w-[66rem] rounded-[1.25rem] border border-border bg-glass p-1.5 backdrop-blur-md focus-within:border-accent":
           !local.compact,
       }}
     />

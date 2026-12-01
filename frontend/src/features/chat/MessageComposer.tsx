@@ -39,6 +39,11 @@ import { SelectionReference } from "./SelectionReference";
 import { type RecordedAudio, VoiceRecorder } from "./VoiceRecorder";
 import { VoiceTranscription } from "./VoiceTranscription";
 
+function fitInput(input: HTMLTextAreaElement) {
+  input.style.height = "auto";
+  input.style.height = `${input.scrollHeight}px`;
+}
+
 export function MessageComposer(props: {
   readingControls?: ReadingControls;
   sessionID?: string;
@@ -59,6 +64,7 @@ export function MessageComposer(props: {
   ) => ReturnType<typeof fetchVocabulary>;
 }) {
   const compact = () => props.readingControls?.reading ?? false;
+  const typing = () => composerMode() === "text";
   let input: HTMLTextAreaElement | undefined;
   let picker: HTMLInputElement | undefined;
   const hintID = createUniqueId();
@@ -154,12 +160,24 @@ export function MessageComposer(props: {
 
   createEffect(() => {
     const value = draft().text();
-    if (compact()) return;
-    if (composerMode() !== "text") return;
-    if (!input) return;
-    input.value = value;
-    input.style.height = "auto";
-    input.style.height = `${input.scrollHeight}px`;
+    if (compact() || !typing() || !input) return;
+    if (input.value !== value) input.value = value;
+    fitInput(input);
+  });
+
+  createEffect(() => {
+    const element = input;
+    if (compact() || !typing() || !element) return;
+    let width: number | undefined;
+    const observer = new ResizeObserver(([entry]) => {
+      // Ignore height changes caused by autosizing itself.
+      const nextWidth = entry?.borderBoxSize[0]?.inlineSize;
+      if (nextWidth === undefined || nextWidth === width) return;
+      width = nextWidth;
+      fitInput(element);
+    });
+    observer.observe(element);
+    onCleanup(() => observer.disconnect());
   });
 
   async function submit(event: SubmitEvent) {
@@ -319,7 +337,14 @@ export function MessageComposer(props: {
             Retry or discard the pending recording before sending.
           </p>
         </Show>
-        <div class="flex w-full min-w-0 items-end gap-1">
+        <div
+          class="w-full min-w-0 items-end gap-1"
+          classList={{
+            "grid grid-cols-[auto_auto_minmax(0,1fr)_auto] @min-[30rem]/composer:grid-cols-[auto_minmax(0,1fr)_auto_auto]":
+              typing(),
+            flex: !typing(),
+          }}
+        >
           <input
             ref={picker}
             type="file"
@@ -333,21 +358,11 @@ export function MessageComposer(props: {
               event.currentTarget.value = "";
             }}
           />
-          <IconButton
-            variant="ghost"
-            aria-label="Attach files"
-            title="Attach images (PNG, JPEG, WebP, GIF; 10 MiB each, 20 MiB total)"
-            disabled={busy()}
-            onPointerDown={(event) => event.preventDefault()}
-            onClick={() => picker?.click()}
-          >
-            <Paperclip size={18} />
-          </IconButton>
-          <Show when={composerMode() === "text"}>
+          <Show when={typing()}>
             <Textarea
               ref={input}
               name="message"
-              class="chat-input"
+              class="chat-input col-span-full row-start-1 px-1.5 @min-[30rem]/composer:col-span-1 @min-[30rem]/composer:col-start-2 @min-[30rem]/composer:px-0"
               variant="composer"
               data-composer-input
               aria-label="Message"
@@ -382,92 +397,104 @@ export function MessageComposer(props: {
               }}
             />
           </Show>
-          <Show when={draft()} keyed>
-            {(current) => (
-              <PasteReferenceButton
-                draft={current}
-                disabled={busy()}
-                compact={composerMode() === "text"}
-              />
-            )}
-          </Show>
-          <Show when={composerMode() === "voice"}>
-            <div class="flex-1" />
-          </Show>
-          <Show when={props.readingControls}>
+          <IconButton
+            class="col-start-1 row-start-2 @min-[30rem]/composer:row-start-1"
+            variant="ghost"
+            aria-label="Attach files"
+            title="Attach images (PNG, JPEG, WebP, GIF; 10 MiB each, 20 MiB total)"
+            disabled={busy()}
+            onPointerDown={(event) => event.preventDefault()}
+            onClick={() => picker?.click()}
+          >
+            <Paperclip size={18} />
+          </IconButton>
+          <div class="col-start-2 row-start-2 flex @min-[30rem]/composer:col-start-3 @min-[30rem]/composer:row-start-1">
+            <Show when={draft()} keyed>
+              {(current) => (
+                <PasteReferenceButton
+                  draft={current}
+                  disabled={busy()}
+                  compact={typing()}
+                />
+              )}
+            </Show>
+          </div>
+          <div class="col-start-4 row-start-2 ml-auto flex items-end gap-1 @min-[30rem]/composer:row-start-1">
+            <Show when={props.readingControls}>
+              <Button
+                variant="ghost"
+                size={composerMode() === "text" ? "icon" : "sm"}
+                aria-label="Return to reading"
+                aria-expanded={true}
+                onPointerDown={(event) => event.preventDefault()}
+                onClick={() => props.readingControls?.collapse()}
+              >
+                <ChevronDown size={18} />
+                <Show when={composerMode() === "voice"}>Hide</Show>
+              </Button>
+            </Show>
             <Button
               variant="ghost"
-              size={composerMode() === "text" ? "icon" : "sm"}
-              aria-label="Return to reading"
-              aria-expanded={true}
-              onPointerDown={(event) => event.preventDefault()}
-              onClick={() => props.readingControls?.collapse()}
+              size="sm"
+              disabled={recordingActive()}
+              onPointerDown={(event) => {
+                props.onSelectionPointerDown?.();
+                event.preventDefault();
+              }}
+              onClick={() => {
+                if (composerMode() === "voice") props.onCaptureSelection?.();
+                setComposerMode(composerMode() === "voice" ? "text" : "voice");
+                if (composerMode() === "text")
+                  queueMicrotask(() => input?.focus());
+              }}
             >
-              <ChevronDown size={18} />
-              <Show when={composerMode() === "voice"}>Hide</Show>
-            </Button>
-          </Show>
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={recordingActive()}
-            onPointerDown={(event) => {
-              props.onSelectionPointerDown?.();
-              event.preventDefault();
-            }}
-            onClick={() => {
-              if (composerMode() === "voice") props.onCaptureSelection?.();
-              setComposerMode(composerMode() === "voice" ? "text" : "voice");
-              if (composerMode() === "text")
-                queueMicrotask(() => input?.focus());
-            }}
-          >
-            <Show
-              when={composerMode() === "voice"}
-              fallback={
-                <>
-                  <Mic size={18} />
-                  Voice
-                </>
-              }
-            >
-              <Keyboard size={18} />
-              Type
-            </Show>
-          </Button>
-          <Show when={composerMode() === "text" || props.streaming}>
-            <Show
-              when={props.streaming}
-              fallback={
-                <IconButton
-                  type="submit"
-                  variant="primary"
-                  aria-label="Send"
-                  aria-busy={draft().sending()}
-                  disabled={
-                    busy() || recordingActive() || Boolean(pendingRecording())
-                  }
-                  onPointerDown={(event) => event.preventDefault()}
-                >
-                  <Show
-                    when={draft().sending()}
-                    fallback={<ArrowUp size={18} />}
-                  >
-                    <LoaderCircle size={18} class="animate-spin" />
-                  </Show>
-                </IconButton>
-              }
-            >
-              <IconButton
-                variant="stop"
-                aria-label="Stop generating"
-                onPointerDown={(event) => event.preventDefault()}
-                onClick={() => props.onStop?.()}
+              <Show
+                when={composerMode() === "voice"}
+                fallback={
+                  <>
+                    <Mic size={18} />
+                    Voice
+                  </>
+                }
               >
-                <Square size={12} />
-              </IconButton>
+                <Keyboard size={18} />
+                Type
+              </Show>
+            </Button>
+            <Show when={composerMode() === "text" || props.streaming}>
+              <Show
+                when={props.streaming}
+                fallback={
+                  <IconButton
+                    type="submit"
+                    variant="primary"
+                    aria-label="Send"
+                    aria-busy={draft().sending()}
+                    disabled={
+                      busy() || recordingActive() || Boolean(pendingRecording())
+                    }
+                    onPointerDown={(event) => event.preventDefault()}
+                  >
+                    <Show
+                      when={draft().sending()}
+                      fallback={<ArrowUp size={18} />}
+                    >
+                      <LoaderCircle size={18} class="animate-spin" />
+                    </Show>
+                  </IconButton>
+                }
+              >
+                <IconButton
+                  variant="stop"
+                  aria-label="Stop generating"
+                  onPointerDown={(event) => event.preventDefault()}
+                  onClick={() => props.onStop?.()}
+                >
+                  <Square size={12} />
+                </IconButton>
+              </Show>
             </Show>
-          </Show>
+          </div>
         </div>
       </div>
       <Show when={compact() && props.streaming}>

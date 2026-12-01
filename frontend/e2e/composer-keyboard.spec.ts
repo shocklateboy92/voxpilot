@@ -13,6 +13,35 @@ test.use({
   },
 });
 
+test.beforeEach(async ({ page }) => {
+  await page.route("**/config.json", (route) => route.fulfill({ status: 404 }));
+  await page.route("**/api/provider", (route) =>
+    route.fulfill({ json: { data: [] } }),
+  );
+  await page.route("**/api/model", (route) =>
+    route.fulfill({ json: { data: [] } }),
+  );
+  await page.route("**/api/model/default", (route) =>
+    route.fulfill({ json: {} }),
+  );
+  await page.route("**/composer-fixture", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: '<main></main><output aria-label="Sent message"></output>',
+    }),
+  );
+  await page.goto("/composer-fixture");
+  await page.evaluate(async () => {
+    const stylesURL = "/src/styles/app.css";
+    await import(stylesURL);
+    document.documentElement.style.setProperty("--safe-bottom", "20px");
+    const fixtureURL = "/e2e/composer-keyboard-fixture.tsx";
+    const { mount }: typeof import("./composer-keyboard-fixture") =
+      await import(fixtureURL);
+    mount();
+  });
+});
+
 for (const touch of [false, true]) {
   test.describe(touch ? "Touch composer" : "Desktop composer", () => {
     test.use({ hasTouch: touch, viewport: { width: 390, height: 844 } });
@@ -20,35 +49,6 @@ for (const touch of [false, true]) {
     test("Enter inserts a newline and voice mode restores bottom navigation", async ({
       page,
     }) => {
-      await page.route("**/config.json", (route) =>
-        route.fulfill({ status: 404 }),
-      );
-      await page.route("**/api/provider", (route) =>
-        route.fulfill({ json: { data: [] } }),
-      );
-      await page.route("**/api/model", (route) =>
-        route.fulfill({ json: { data: [] } }),
-      );
-      await page.route("**/api/model/default", (route) =>
-        route.fulfill({ json: {} }),
-      );
-      await page.route("**/composer-fixture", (route) =>
-        route.fulfill({
-          contentType: "text/html",
-          body: '<main></main><output aria-label="Sent message"></output>',
-        }),
-      );
-      await page.goto("/composer-fixture");
-      await page.evaluate(async () => {
-        const stylesURL = "/src/styles/app.css";
-        await import(stylesURL);
-        document.documentElement.style.setProperty("--safe-bottom", "20px");
-        const fixtureURL = "/e2e/composer-keyboard-fixture.tsx";
-        const { mount }: typeof import("./composer-keyboard-fixture") =
-          await import(fixtureURL);
-        mount();
-      });
-
       expect(
         await page.evaluate(() => matchMedia("(pointer: coarse)").matches),
       ).toBe(touch);
@@ -104,3 +104,71 @@ for (const touch of [false, true]) {
     });
   });
 }
+
+test("text composer responds to container width without losing the draft or selection", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 900, height: 844 });
+  const container = page.locator("main");
+  const setWidth = (width: string) =>
+    container.evaluate((element, width) => {
+      element.style.width = width;
+    }, width);
+  await setWidth("760px");
+  await page.getByRole("button", { name: "Type", exact: true }).click();
+
+  const input = page.getByRole("textbox", { name: "Message", exact: true });
+  const message =
+    "This is a draft that should reflow as the composer gets narrower without needing another keystroke.";
+  await input.fill(message);
+  await input.evaluate((element: HTMLTextAreaElement) =>
+    element.setSelectionRange(5, 15),
+  );
+
+  const layout = () =>
+    page.locator(".chat-form").evaluate((form) => {
+      const field = form.querySelector("textarea");
+      const attach = form.querySelector('[aria-label="Attach files"]');
+      const paste = form.querySelector('[aria-label="Paste"]');
+      const send = form.querySelector('[aria-label="Send"]');
+      if (!field || !attach || !paste || !send)
+        throw new Error("Missing composer controls");
+      const text = field.getBoundingClientRect();
+      const paperclip = attach.getBoundingClientRect();
+      const clipboard = paste.getBoundingClientRect();
+      const submit = send.getBoundingClientRect();
+      return {
+        height: text.height,
+        stacked: text.bottom <= paperclip.top && text.bottom <= submit.top,
+        fullWidth: text.left === paperclip.left && text.right === submit.right,
+        splitActions:
+          clipboard.left >= paperclip.right && clipboard.top === submit.top,
+        inline:
+          paperclip.right <= text.left &&
+          text.right <= clipboard.left &&
+          text.bottom === submit.bottom,
+      };
+    });
+
+  await expect.poll(async () => (await layout()).inline).toBe(true);
+  const wideHeight = (await layout()).height;
+  await setWidth("360px");
+  await expect
+    .poll(layout)
+    .toMatchObject({ stacked: true, fullWidth: true, splitActions: true });
+  await expect
+    .poll(async () => (await layout()).height)
+    .toBeGreaterThan(wideHeight);
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue(message);
+  expect(
+    await input.evaluate((element: HTMLTextAreaElement) => [
+      element.selectionStart,
+      element.selectionEnd,
+    ]),
+  ).toEqual([5, 15]);
+
+  await setWidth("760px");
+  await expect.poll(layout).toMatchObject({ inline: true, height: wideHeight });
+  await expect(input).toBeFocused();
+});
