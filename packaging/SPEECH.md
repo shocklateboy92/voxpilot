@@ -1,8 +1,8 @@
 # Standalone speech service deployment
 
 Speech is a separate supervised homelab service. It is not installed into coding
-backends or the static frontend. The active test deployment is on chapel;
-shared host-neutral configuration is deployed through the normal tenant image.
+backends or the static frontend. The tenant image owns its deployment; see
+`homelab/mkosi.images/tenant/SERVICES.md` → VoxPilot.
 
 ## Credentials
 
@@ -51,27 +51,7 @@ The token is intentionally browser-readable and grants paid speech-service calls
 protect site/config access as carefully as backend passwords. It never grants
 OpenAI account access and is never compiled into assets or stored by the frontend.
 
-## Chapel iteration
-
-Read `/home/fernie/src/homelab/AGENTS.md` and
-`mkosi.images/tenant/SERVICES.md` before infrastructure changes. Source Quadlet,
-non-secret env, Caddy snippet, token-only config unit and encrypted credentials
-are owned there. The durable source uses each host's DNS, credentials and origin
-allowlist. The staging helper adds `ConditionHost=chapel` and always overrides the
-image reference to the staging registry; it never accesses production.
-
-```sh
-python3 scripts/deploy-speech-staging.py --build
-```
-
-This helper verifies `uname -n == chapel`; uploads a source-only whitelist (not
-the whole checkout); builds/pushes only to `registry.staging.lasath.com`; pins the
-runtime image digest; then installs `/run` Quadlet/env/Caddy/config overrides.
-It restarts only the new speech service/config unit and reloads Caddy. It neither
-restarts OpenCode ports 2096/8001 nor touches the frontend Vite process. It adds
-the speech token to the existing development preview config without changing
-backend entries. Plaintext key material is loaded only into the speech unit's
-systemd runtime credential directory, idmapped read-only to UID 65532.
+## Runtime
 
 The service has a read-only root, no capabilities, no host-published port,
 no recording/data mount, CPU quota 200%, 512 MiB memory, no swap/core dumps and
@@ -80,18 +60,9 @@ audio/metadata/duration/rate/concurrency bounds. Health probes use the executabl
 `healthcheck` command without credentials. See `speech/README.md` for runtime
 configuration and acoustic-guard limitations.
 
-The preview remains at **https://voxpilot-dev.staging.lasath.com**. Config changes
-require a browser reload. Do not print/fetch runtime config into tool transcripts.
-Never call `caddy-merge-sites` live: the helper copies only the speech snippet
-into the already bind-mounted `merged.d`, then sources Caddy's credential envfile
-inside its container and validates/reloads without displaying it.
-
-`/run` overrides survive process restarts, **not chapel reboots**. Reapply the
-helper after a reboot once the existing HTTPS frontend preview is available.
-The service is always-on under systemd, not a per-request process or background
-shell. The homelab source files provide the normal immutable-image rollout path;
-after a new build, deliberately update their pinned `Image=` to the printed
-staging digest. No image rollout/reboot or production promotion is implicit.
+The dev frontend at **https://voxpilot-dev.staging.lasath.com** serves its config
+from Scotty's Vite server. Reload the browser after config changes. Do not print
+runtime config into tool transcripts.
 
 ## Normal tenant-image rollout
 
@@ -141,11 +112,6 @@ and booted on chapel through normal `updatectl`/reboot. Speech and token-only
 browser config started from `/etc` with zero speech restarts and no speech
 `/run` overrides. Authenticated HTTPS and the synthetic browser recording →
 OpenAI → native chat test both passed after reboot.
-
-The speech container was copied to `registry.apps.lasath.com/voxpilot-speech:0.1.0`
-with its original digest. The development preview's separate `/run` Caddy/config
-files were backed up under `/var/lib/voxpilot-preview` and restored after the
-staging reboot; those are preview-only, not speech-service overrides.
 
 After the service and coding plugins are ready, publish the built frontend through
 the existing scoped publisher:
