@@ -86,7 +86,7 @@ export function MessageComposer(props: {
       if (!read) return;
       try {
         return vocabularyBudgetError(
-          (await read(directory, AbortSignal.timeout(10_000))).terms,
+          (await read(directory, AbortSignal.timeout(15_000))).terms,
         );
       } catch {
         // Expected configuration errors stay visible, rather than becoming toasts.

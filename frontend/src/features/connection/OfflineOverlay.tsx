@@ -6,7 +6,6 @@ import {
   client,
   wakeStorageKey,
 } from "../../platform/connection";
-import { rpc } from "../../platform/rpc";
 import { Button } from "../../ui/Button";
 
 const PROBE_INTERVAL = 5_000;
@@ -106,7 +105,6 @@ function OfflineCard(props: {
 export function OfflineOverlay(props: { children: JSX.Element }) {
   const [offline, setOffline] = createSignal(false);
   const [dismissed, setDismissed] = createSignal(false);
-  const [wakeUrl, setWakeUrl] = createSignal<string | null>(null);
 
   let wasOffline = false;
 
@@ -124,22 +122,7 @@ export function OfflineOverlay(props: { children: JSX.Element }) {
     wasOffline = !alive;
   }
 
-  onMount(async () => {
-    // Fetch wake URL from the backend, fall back to saved host settings.
-    try {
-      const data = await rpc.config({});
-      if (data.wakeUrl) {
-        setWakeUrl(data.wakeUrl);
-        localStorage.setItem(wakeStorageKey, data.wakeUrl);
-      }
-    } catch {
-      const stored = localStorage.getItem(wakeStorageKey);
-      if (stored) setWakeUrl(stored);
-    }
-
-    // Initial probe + start polling
-    await runProbe();
-  });
+  onMount(() => void runProbe());
 
   const pollTimer = setInterval(() => void runProbe(), PROBE_INTERVAL);
   onCleanup(() => clearInterval(pollTimer));
@@ -153,7 +136,8 @@ export function OfflineOverlay(props: { children: JSX.Element }) {
             Connection settings
           </Button>
           <OfflineCard
-            wakeUrl={wakeUrl()}
+            // Saved by startup once the plugin answers; read when the card appears.
+            wakeUrl={localStorage.getItem(wakeStorageKey)}
             onDismiss={() => setDismissed(true)}
             onConnected={() => {
               setOffline(false);

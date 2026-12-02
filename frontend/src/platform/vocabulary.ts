@@ -20,7 +20,7 @@ export function vocabularyBudgetError(terms: readonly string[]) {
 export async function fetchVocabulary(
   directory: string,
   remote = client,
-  signal = AbortSignal.timeout(10_000),
+  signal = AbortSignal.timeout(15_000),
 ) {
   return VocabularySchema.parse(
     await remote

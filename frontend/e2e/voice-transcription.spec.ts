@@ -1055,6 +1055,31 @@ for (const terms of [
   });
 }
 
+test("vocabulary waits for a newly selected project's plugin to load", async ({
+  page,
+}) => {
+  await mount(page);
+  let reads = 0;
+  await page.route("**/api/rpc/voxpilot/vocabulary**", (route) =>
+    ++reads < 3
+      ? route.fulfill({
+          status: 400,
+          json: { type: "rpc.unavailable", message: "Plugin is loading" },
+        })
+      : route.fulfill({ json: { output: vocabulary() } }),
+  );
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("switch-project")),
+  );
+  await expect(
+    page.getByRole("button", { name: "Record a message", exact: true }),
+  ).toBeEnabled();
+  await expect(
+    page.getByRole("button", { name: "Refresh vocabulary", exact: true }),
+  ).toHaveCount(0);
+  expect(reads).toBe(3);
+});
+
 test("vocabulary validation finishes before recording, while Type stays usable", async ({
   page,
 }) => {

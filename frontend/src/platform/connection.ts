@@ -6,6 +6,7 @@ import {
   connectionConfig,
   requestedServerUrl,
 } from "./connection-config";
+import { fetchWhenPluginReady } from "./plugin-ready";
 import { abortSpeechJobs } from "./speech-lifecycle";
 
 export const serverUrl =
@@ -31,7 +32,7 @@ export function makeClient(url: string, password: string) {
     headers: authorizationHeaders(password),
     fetch: Object.assign(
       (input: RequestInfo | URL, init?: RequestInit) =>
-        fetch(input, {
+        fetchWhenPluginReady(fetch, input, {
           ...init,
           credentials: password ? "omit" : "same-origin",
         }),
@@ -78,29 +79,14 @@ export function fetchPreviewFile(
   });
 }
 
-/** Local plugins activate asynchronously when a location is first requested. */
+/** The client waits for the plugin to load; this also checks compatibility. */
 export async function waitForPlugin(remote = client) {
-  const deadline = Date.now() + 10_000;
-  for (;;) {
-    try {
-      const config = await remote
-        .rpc(VoxPilotRpc)
-        .config({}, { signal: AbortSignal.timeout(10_000) });
-      if (config.protocol !== 1)
-        throw new Error("This server needs a compatible VoxPilot plugin");
-      return config;
-    } catch (error) {
-      if (
-        Date.now() >= deadline ||
-        typeof error !== "object" ||
-        error === null ||
-        !("type" in error) ||
-        error.type !== "rpc.unavailable"
-      )
-        throw error;
-      await new Promise((resolve) => setTimeout(resolve, 200));
-    }
-  }
+  const config = await remote
+    .rpc(VoxPilotRpc)
+    .config({}, { signal: AbortSignal.timeout(15_000) });
+  if (config.protocol !== 1)
+    throw new Error("This server needs a compatible VoxPilot plugin");
+  return config;
 }
 
 export function changeServer() {

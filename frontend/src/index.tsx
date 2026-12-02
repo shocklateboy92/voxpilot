@@ -46,7 +46,9 @@ const [connecting, setConnecting] = createSignal(initiallyConnecting);
 if (!initiallyConnecting)
   waitForPlugin()
     .then((data) => {
+      // The OfflineOverlay reads this rather than asking a possibly offline backend.
       if (data.wakeUrl) localStorage.setItem(wakeStorageKey, data.wakeUrl);
+      else localStorage.removeItem(wakeStorageKey);
       return import("./app/App");
     })
     .then(
