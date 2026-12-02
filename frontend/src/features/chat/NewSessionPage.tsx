@@ -10,7 +10,14 @@
  */
 
 import Plus from "lucide-solid/icons/plus";
-import { createMemo, createResource, createSignal, For, Show } from "solid-js";
+import {
+  batch,
+  createMemo,
+  createResource,
+  createSignal,
+  For,
+  Show,
+} from "solid-js";
 import {
   activeSessionId,
   createSessionAndSend,
@@ -33,6 +40,7 @@ import { MessageComposer } from "./MessageComposer";
 import { ModelPicker } from "./ModelPicker";
 import { selectedModel, selectedVariant } from "./preferences";
 import { isSelectableProject } from "./project-selection";
+import { WorktreeStatus } from "./WorktreeStatus";
 
 const ALWAYS_FALSE = () => false;
 
@@ -58,6 +66,8 @@ export function NewSessionPage(
     return projects().find((p) => p.canonical === dir) ?? projects()[0];
   });
   const selectedProjectDir = () => selectedProject()?.canonical;
+  const chatDirectory = () => selectedWorktreeDir() ?? selectedProjectDir();
+  const isGitProject = () => selectedProject()?.vcs === "git";
 
   // Fetch worktrees on demand — refetches when the selected git project changes
   const worktreeSource = () => {
@@ -85,7 +95,7 @@ export function NewSessionPage(
 
   async function handleSubmit(draft: PromptDraft): Promise<boolean> {
     // Use the selected worktree directory, falling back to the project root
-    const directory = selectedWorktreeDir() ?? selectedProjectDir();
+    const directory = chatDirectory();
     if (!directory) return false;
     props.onCompose?.();
     const agent = effectiveAgent();
@@ -135,8 +145,16 @@ export function NewSessionPage(
 
   return (
     <div class="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+      <Show when={isGitProject() && chatDirectory()} keyed>
+        {(directory) => <WorktreeStatus directory={directory} />}
+      </Show>
       <SwipeablePane
-        class="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-4 py-8"
+        class="flex min-h-0 flex-1 flex-col items-center justify-center-safe overflow-y-auto px-4 py-8"
+        style={{
+          "padding-top": isGitProject()
+            ? "var(--status-bar-clearance)"
+            : undefined,
+        }}
         canSwipeLeft={canSwipeLeft}
         canSwipeRight={ALWAYS_FALSE}
         onSwipeLeft={navigateNext}
@@ -152,8 +170,11 @@ export function NewSessionPage(
               aria-label="Project"
               value={selectedProjectDir() ?? ""}
               onChange={(e) => {
-                setSelectedProjectDir(e.currentTarget.value || undefined);
-                setSelectedWorktreeDir(undefined);
+                const directory = e.currentTarget.value || undefined;
+                batch(() => {
+                  setSelectedProjectDir(directory);
+                  setSelectedWorktreeDir(undefined);
+                });
               }}
               disabled={busy()}
             >
@@ -167,7 +188,7 @@ export function NewSessionPage(
             </Select>
           </Show>
 
-          <Show when={selectedProject()?.vcs === "git"}>
+          <Show when={isGitProject()}>
             <div class="worktree-section flex w-full flex-col gap-2">
               <Select
                 class="w-full"
@@ -219,7 +240,7 @@ export function NewSessionPage(
           <MessageComposer
             disabled={busy()}
             onSend={handleSubmit}
-            voiceDirectory={selectedWorktreeDir() ?? selectedProjectDir()}
+            voiceDirectory={chatDirectory()}
             readVoiceVocabulary={(directory, signal) =>
               fetchVocabulary(directory, client, signal)
             }
