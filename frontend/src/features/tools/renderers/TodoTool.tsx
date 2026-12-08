@@ -1,6 +1,6 @@
 import type { SessionMessageAssistantTool as ToolPart } from "@opencode/client";
 import ListChecks from "lucide-solid/icons/list-checks";
-import { For, type JSX, Show } from "solid-js";
+import { createMemo, For, type JSX, Show } from "solid-js";
 import { Disclosure, DisclosureSummary } from "../../../ui/Disclosure";
 import { isActive, OutputSection, StatusIcon } from "./shared";
 
@@ -37,10 +37,10 @@ function parseTodos(input: { [key: string]: unknown }): TodoItem[] {
 }
 
 export function TodoTool(props: { part: ToolPart }): JSX.Element {
-  const todos = () => {
+  const todos = createMemo(() => {
     const state = props.part.state;
     return state.status === "streaming" ? [] : parseTodos(state.input);
-  };
+  });
 
   const highlight = (): string => {
     const items = todos();

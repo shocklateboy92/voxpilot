@@ -28,6 +28,7 @@ test("specialized tool cards show paths, summaries, outputs, attachments, and er
       { status: "completed" }
     >["input"];
     summary: string;
+    resultCount?: number;
   }> = [
     {
       name: "read",
@@ -55,6 +56,18 @@ test("specialized tool cards show paths, summaries, outputs, attachments, and er
       summary: "needle — 2 matches",
     },
     {
+      name: "glob",
+      input: { pattern: "**/*.missing" },
+      summary: "**/*.missing — 0 files",
+      resultCount: 0,
+    },
+    {
+      name: "grep",
+      input: { pattern: "unique" },
+      summary: "unique — 1 match",
+      resultCount: 1,
+    },
+    {
       name: "webfetch",
       input: { url: "https://example.invalid/page" },
       summary: "example.invalid",
@@ -79,16 +92,20 @@ test("specialized tool cards show paths, summaries, outputs, attachments, and er
       summary: "printf output",
     },
   ];
-  const parts = entries.map((entry) =>
-    tool(entry.name, {
+  const parts = entries.map((entry, index) => ({
+    ...tool(entry.name, {
       status: "completed",
       input: entry.input,
       content: [
         { type: "text", text: `${entry.name} output <script>unsafe</script>` },
       ],
-      metadata: { count: 2, matches: 2 },
+      metadata: {
+        count: entry.resultCount ?? 2,
+        matches: entry.resultCount ?? 2,
+      },
     }),
-  );
+    id: `${entry.name}-call-${index}`,
+  }));
   parts.push(
     tool("todowrite", {
       status: "completed",
