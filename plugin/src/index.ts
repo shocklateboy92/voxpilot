@@ -3,6 +3,7 @@ import { z } from "zod";
 import { errorMessage } from "./file-preview";
 import { ComparisonInput, Snapshot, VoxPilotRpc } from "./rpc";
 import { captureComparison } from "./services/comparison";
+import { fileLinkInstructions } from "./services/file-links";
 import { formatCodePreview } from "./services/format-code-preview";
 import { formatAndDiff } from "./services/format-diff";
 import { shouldInhibitIdle } from "./services/idle";
@@ -28,6 +29,7 @@ export default Plugin.define({
     const instructions = vocabularyInstructions(vocabulary.paths);
     await ctx.session.hook("context", (event) => {
       event.system.push({ type: "text", text: instructions });
+      event.system.push({ type: "text", text: fileLinkInstructions });
     });
     async function snapshot(id: string) {
       const stored = await ctx.storage.get(`snapshot/${id}`);
