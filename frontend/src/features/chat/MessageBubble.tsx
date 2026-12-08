@@ -6,13 +6,14 @@
  */
 
 import type { SessionMessageInfo } from "@opencode/client";
-import { For, Show } from "solid-js";
+import { For, Match, Show, Switch } from "solid-js";
 import { activeSession } from "../../app/navigation";
 import { appLocation, resolveViewerLink } from "../../app/routing";
 import { store } from "../../app/store";
 import { serverUrl } from "../../platform/connection";
 import { configuredServer } from "../../platform/connection-config";
 import { Badge } from "../../ui/Badge";
+import { Disclosure, DisclosureSummary } from "../../ui/Disclosure";
 import { MarkdownView } from "../../ui/MarkdownView";
 import { openReviewCitation } from "../review/review-citation";
 import { backgroundCompletion } from "../tools/background-tools";
@@ -57,6 +58,26 @@ export function MessageBubble(props: Props) {
       .filter((part) => part.type === "text")
       .map((part) => part.text)
       .join("");
+  };
+
+  const noticeTitle = () => {
+    const msg = props.msg;
+    if (msg.type === "system" && msg.metadata?.notice === "instructions") {
+      return msg.description?.trim() || "Instructions updated";
+    }
+    if (msg.type !== "synthetic") return undefined;
+    if (msg.metadata?.notice === "restart") {
+      return msg.description?.trim() || "Continuing after restart";
+    }
+    const instruction = msg.metadata?.instruction;
+    if (
+      instruction &&
+      typeof instruction === "object" &&
+      "paths" in instruction &&
+      Array.isArray(instruction.paths)
+    ) {
+      return msg.description?.trim() || "Instructions loaded";
+    }
   };
 
   const toolParts = () =>
@@ -119,84 +140,106 @@ export function MessageBubble(props: Props) {
   };
 
   return (
-    <Show
-      when={
-        !backgroundCompletion(props.msg) &&
-        (textContent() ||
+    <Switch>
+      <Match when={backgroundCompletion(props.msg)}>{null}</Match>
+      <Match when={noticeTitle()}>
+        {(title) => (
+          <Disclosure>
+            <DisclosureSummary>
+              <span class="min-w-0 truncate">{title()}</span>
+            </DisclosureSummary>
+            <Show when={textContent()}>
+              {(text) => (
+                <div class="border-t border-border px-3 py-2 wrap-break-word">
+                  <MarkdownView
+                    text={text()}
+                    resolveLink={resolveLink}
+                    onLinkClick={openReviewCitation}
+                  />
+                </div>
+              )}
+            </Show>
+          </Disclosure>
+        )}
+      </Match>
+      <Match
+        when={
+          textContent() ||
           files().length > 0 ||
           role() === "assistant" ||
-          role() === "shell")
-      }
-    >
-      <div
-        class="message min-w-0 rounded-lg py-2.5 text-[0.9rem] wrap-break-word whitespace-pre-wrap"
-        classList={{
-          user: role() === "user",
-          assistant: role() !== "user",
-          streaming: isInProgress() && !!textContent(),
-          "max-w-[80%] self-end bg-user-msg px-3": role() === "user",
-          "self-stretch": role() !== "user",
-          "after:ml-px after:animate-blink after:text-accent after:content-['▊']":
-            isInProgress() && !!textContent(),
-        }}
+          role() === "shell"
+        }
       >
-        <Show
-          when={
-            role() === "assistant" &&
-            (agentName() || modelID() || modelVariant())
-          }
+        <div
+          class="message min-w-0 rounded-lg py-2.5 text-[0.9rem] wrap-break-word whitespace-pre-wrap"
+          classList={{
+            user: role() === "user",
+            assistant: role() !== "user",
+            streaming: isInProgress() && !!textContent(),
+            "max-w-[80%] self-end bg-user-msg px-3": role() === "user",
+            "self-stretch": role() !== "user",
+            "after:ml-px after:animate-blink after:text-accent after:content-['▊']":
+              isInProgress() && !!textContent(),
+          }}
         >
-          <div class="mb-1 flex items-center gap-1.5">
-            <Show when={agentName()}>
-              <Badge
-                mono
-                class="font-semibold tracking-wide capitalize"
-                style={
-                  agentColor()
-                    ? {
-                        background: `${agentColor()}20`,
-                        color: agentColor(),
-                        border: `1px solid ${agentColor()}40`,
-                      }
-                    : undefined
-                }
-              >
-                {store.agents.find((agent) => agent.id === agentName())?.name ??
-                  agentName()}
-              </Badge>
-            </Show>
-            <Show when={modelID()}>
-              <span class="model-badge font-mono text-[0.6rem] text-muted opacity-70">
-                {modelDisplayName()}
-                <Show when={modelVariant()}>
-                  {(variant) => <>{` · ${formatVariantLabel(variant())}`}</>}
-                </Show>
-              </span>
-            </Show>
-          </div>
-        </Show>
-        <Show when={role() !== "user" && textContent()}>
-          <MarkdownView
-            text={textContent()}
-            resolveLink={resolveLink}
-            onLinkClick={openReviewCitation}
-          />
-        </Show>
-        <Show when={role() === "user" && textContent()}>
-          <p>{textContent()}</p>
-        </Show>
-        <Show when={files().length > 0}>
-          <div classList={{ "mt-2": Boolean(textContent()) }}>
-            <MessageAttachments files={files()} />
-          </div>
-        </Show>
-        <Show when={props.msg.type === "shell" && props.msg}>
-          {(shell) => <ShellMessage message={shell()} />}
-        </Show>
-        <For each={toolParts()}>
-          {(part) => <ToolCallRenderer part={part} />}
-        </For>
-      </div>
-    </Show>
+          <Show
+            when={
+              role() === "assistant" &&
+              (agentName() || modelID() || modelVariant())
+            }
+          >
+            <div class="mb-1 flex items-center gap-1.5">
+              <Show when={agentName()}>
+                <Badge
+                  mono
+                  class="font-semibold tracking-wide capitalize"
+                  style={
+                    agentColor()
+                      ? {
+                          background: `${agentColor()}20`,
+                          color: agentColor(),
+                          border: `1px solid ${agentColor()}40`,
+                        }
+                      : undefined
+                  }
+                >
+                  {store.agents.find((agent) => agent.id === agentName())
+                    ?.name ?? agentName()}
+                </Badge>
+              </Show>
+              <Show when={modelID()}>
+                <span class="model-badge font-mono text-[0.6rem] text-muted opacity-70">
+                  {modelDisplayName()}
+                  <Show when={modelVariant()}>
+                    {(variant) => <>{` · ${formatVariantLabel(variant())}`}</>}
+                  </Show>
+                </span>
+              </Show>
+            </div>
+          </Show>
+          <Show when={role() !== "user" && textContent()}>
+            <MarkdownView
+              text={textContent()}
+              resolveLink={resolveLink}
+              onLinkClick={openReviewCitation}
+            />
+          </Show>
+          <Show when={role() === "user" && textContent()}>
+            <p>{textContent()}</p>
+          </Show>
+          <Show when={files().length > 0}>
+            <div classList={{ "mt-2": Boolean(textContent()) }}>
+              <MessageAttachments files={files()} />
+            </div>
+          </Show>
+          <Show when={props.msg.type === "shell" && props.msg}>
+            {(shell) => <ShellMessage message={shell()} />}
+          </Show>
+          <For each={toolParts()}>
+            {(part) => <ToolCallRenderer part={part} />}
+          </For>
+        </div>
+      </Match>
+    </Switch>
   );
 }

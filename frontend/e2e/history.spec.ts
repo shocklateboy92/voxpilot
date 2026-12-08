@@ -1,3 +1,4 @@
+import type { SessionMessageInfo } from "@opencode/client";
 import { expect, expectPersistedResponse, idle, send, test } from "./browser";
 import {
   assistant,
@@ -8,6 +9,78 @@ import {
   user,
 } from "./data";
 import { client, longPrompt, markdownPrompt, modelKey } from "./dev";
+
+test("OpenCode notices are collapsed separately from conversation messages", async ({
+  app,
+  workspace,
+}) => {
+  const time = { created: Date.now() };
+  const notices: (Extract<
+    SessionMessageInfo,
+    { type: "synthetic" | "system" }
+  > & { description: string })[] = [
+    {
+      id: "msg_loaded_instructions",
+      type: "synthetic",
+      time,
+      description: "Loaded src/AGENTS.md",
+      text: "Follow the instructions for this directory.",
+      metadata: { instruction: { paths: ["src/AGENTS.md"] } },
+    },
+    {
+      id: "msg_updated_instructions",
+      type: "system",
+      time,
+      description: "Instructions updated: core/instructions",
+      text: "The workspace instruction sources changed.",
+      metadata: {
+        notice: "instructions",
+        instructionSources: ["core/instructions"],
+      },
+    },
+    {
+      id: "msg_restart",
+      type: "synthetic",
+      time,
+      description: "Continuing after restart",
+      text: "The server restarted while you were working.",
+      metadata: { notice: "restart" },
+    },
+  ];
+  const session = await history(workspace.directory, "OpenCode notices", [
+    user("Read the project"),
+    ...notices,
+    {
+      id: "msg_unclassified_synthetic",
+      type: "synthetic",
+      time,
+      text: "An unrelated synthetic message.",
+    },
+    assistant([{ type: "text", text: "I read the project." }]),
+  ]);
+  await openSession(app, session.id);
+  await expect(app.locator(".message.assistant")).toHaveText([
+    "An unrelated synthetic message.",
+    /I read the project\./,
+  ]);
+
+  for (const { description, text } of notices) {
+    const summary = app
+      .locator("summary")
+      .getByText(description, { exact: true });
+    const detail = app.getByText(text, { exact: true });
+    await expect(summary).toBeVisible();
+    await expect(detail).toBeHidden();
+    await summary.click();
+    await expect(detail).toBeVisible();
+  }
+
+  await app.reload();
+  for (const { description, text } of notices) {
+    await expect(app.getByText(description, { exact: true })).toBeVisible();
+    await expect(app.getByText(text, { exact: true })).toBeHidden();
+  }
+});
 
 test("paginated history loads every turn and forks exactly before a selected turn", async ({
   app,
