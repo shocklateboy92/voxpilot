@@ -157,6 +157,61 @@ test("pending permission survives reload and Allow once resumes execution", asyn
   await idle(app);
 });
 
+test("the model picker lists the latest preferred models first without duplicates", async ({
+  app,
+}) => {
+  const catalog = await client.model.list();
+  const luna = catalog.data.find(
+    (entry) => entry.providerID === model.providerID && entry.id === model.id,
+  );
+  if (!luna) throw new Error("Missing test model");
+
+  const entries = [
+    { id: "gpt-6.1-sol", name: "GPT-6.1 Sol", family: "gpt-sol", released: 1 },
+    {
+      id: "gpt-7-sol",
+      name: "GPT-7 Sol",
+      family: "gpt-sol",
+      released: 3,
+      enabled: false,
+    },
+    { id: "gpt-6.2-sol", name: "GPT-6.2 Sol", family: "gpt-sol", released: 2 },
+    { id: luna.id, name: luna.name, family: "gpt-luna", released: 1 },
+    {
+      id: "claude-opus-5.5",
+      name: "Claude Opus 5.5",
+      family: "claude-opus",
+      released: 1,
+    },
+  ];
+  await app.route("**/api/model", (route) =>
+    route.fulfill({
+      json: {
+        ...catalog,
+        data: entries.map(({ released, ...entry }) => ({
+          ...luna,
+          ...entry,
+          modelID: entry.id,
+          time: { released },
+        })),
+      },
+    }),
+  );
+  await app.reload({ waitUntil: "domcontentloaded" });
+
+  const picker = app.getByRole("combobox", { name: "Model", exact: true });
+  await expect(picker.locator("option")).toHaveText([
+    /^Default model/,
+    "Claude Opus 5.5",
+    "GPT-6.2 Sol",
+    luna.name,
+    "GPT-6.1 Sol",
+  ]);
+  await expect(
+    picker.locator('optgroup[label="Latest models"] option'),
+  ).toHaveCount(3);
+});
+
 test("explicit model selection persists across reload", async ({ app }) => {
   const model = app.locator("select.model-select:not(.model-variant-select)");
   await expect(model.locator(`option[value="${modelKey}"]`)).toHaveCount(1);

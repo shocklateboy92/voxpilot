@@ -1,7 +1,7 @@
 /**
  * Model picker — selector cluster rendered above the chat input.
  *
- * Shows connected providers and their models in grouped <optgroup> sections.
+ * Shows the latest models from preferred families, then groups the rest by provider.
  * When the selected explicit model exposes variants, a second selector appears
  * for the model's thinking/reasoning level.
  */
@@ -23,6 +23,8 @@ import {
   setSelectedModelVariant,
 } from "./preferences";
 
+const preferredFamilies = ["claude-opus", "gpt-sol", "gpt-luna"];
+
 export function ModelPicker(props: { fullWidth?: boolean }) {
   const connectedProviders = createMemo(() => {
     return (providerData() ?? [])
@@ -37,10 +39,28 @@ export function ModelPicker(props: { fullWidth?: boolean }) {
       .sort((a, b) => a.name.localeCompare(b.name));
   });
 
-  const hasModels = createMemo(() => {
-    return connectedProviders().some((provider) => {
-      return provider.models.length > 0;
-    });
+  const modelGroups = createMemo(() => {
+    const models = connectedProviders().flatMap((provider) => provider.models);
+    const latest = preferredFamilies.flatMap((family) =>
+      models
+        .filter((model) => model.family === family)
+        .sort(
+          (a, b) =>
+            b.time.released - a.time.released ||
+            b.id.localeCompare(a.id, undefined, { numeric: true }),
+        )
+        .slice(0, 1),
+    );
+    const preferred = new Set(latest);
+    return [
+      { label: "Latest models", models: latest },
+      ...connectedProviders().map((provider) => ({
+        label: provider.name,
+        models: provider.models
+          .filter((model) => !preferred.has(model))
+          .sort((a, b) => a.name.localeCompare(b.name)),
+      })),
+    ].filter((group) => group.models.length > 0);
   });
 
   const activeModel = createMemo(() => {
@@ -86,7 +106,7 @@ export function ModelPicker(props: { fullWidth?: boolean }) {
   });
 
   return (
-    <Show when={hasModels()}>
+    <Show when={connectedProviders().length > 0}>
       <div
         class="flex min-w-0"
         classList={{
@@ -113,16 +133,12 @@ export function ModelPicker(props: { fullWidth?: boolean }) {
               Default model
               {defaultModelData() ? ` (${defaultModelData()?.name})` : ""}
             </option>
-            <For each={connectedProviders()}>
-              {(provider) => (
-                <optgroup label={provider.name}>
-                  <For
-                    each={[...provider.models].sort((a, b) =>
-                      a.name.localeCompare(b.name),
-                    )}
-                  >
+            <For each={modelGroups()}>
+              {(group) => (
+                <optgroup label={group.label}>
+                  <For each={group.models}>
                     {(model) => (
-                      <option value={`${provider.id}/${model.id}`}>
+                      <option value={`${model.providerID}/${model.id}`}>
                         {model.name}
                       </option>
                     )}
