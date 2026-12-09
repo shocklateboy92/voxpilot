@@ -209,12 +209,18 @@ function OpenFileViewer(props: FileViewerProps) {
       <ContentShell
         composerHeight={props.composerHeight}
         readingControls={props.readingControls}
+        statusBarLabel="File status"
         statusBarLeft={
           <span class="min-w-0 truncate" title={currentFile()?.path}>
             {currentFile()?.path}
           </span>
         }
         statusBarRight={null}
+        statusBarDetails={
+          <p class="font-mono wrap-anywhere select-text">
+            {currentFile()?.path}
+          </p>
+        }
         statusBarActions={
           <>
             <IconButton

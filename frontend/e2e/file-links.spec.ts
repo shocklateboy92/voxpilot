@@ -212,6 +212,36 @@ test("chat file links open scoped previews, preserve anchors, reload, and suppor
   ).toBe(true);
 });
 
+test("file status expands to show the full path on a narrow screen", async ({
+  app,
+  workspace,
+}) => {
+  const name = `${"long-file-name-".repeat(10)}guide.md`;
+  const path = join(workspace.directory, name);
+  await writeFile(path, "# Long file name\n");
+  const session = await history(workspace.directory, "Long file path", [
+    assistant([{ type: "text", text: `[Guide](${name})` }]),
+  ]);
+  await openSession(app, session.id);
+  await app.getByRole("link", { name: "Guide", exact: true }).click();
+
+  const viewer = app.getByRole("region", { name: "Markdown viewer" });
+  const status = viewer.getByRole("button", { name: "File status" });
+  const details = viewer.getByRole("region", { name: "File status details" });
+  await expect(status).toHaveAttribute("aria-expanded", "false");
+  await status.click();
+  await expect(status).toHaveAttribute("aria-expanded", "true");
+  const fullPath = details.getByText(path, { exact: true });
+  await expect(fullPath).toBeVisible();
+  expect(
+    await fullPath.evaluate(
+      (element) => element.scrollWidth <= element.clientWidth,
+    ),
+  ).toBe(true);
+  await status.press("Enter");
+  await expect(details).toBeHidden();
+});
+
 test("configured file URLs select the named backend instead of the previously selected host", async ({
   app,
   workspace,
