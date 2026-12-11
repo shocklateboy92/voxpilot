@@ -4,14 +4,35 @@
  */
 
 import type { SessionMessageAssistantTool } from "@opencode/client";
+import { isMarkdownPath } from "@plugin/file-preview";
 import Check from "lucide-solid/icons/check";
 import Loader from "lucide-solid/icons/loader";
 import X from "lucide-solid/icons/x";
 import { For, type JSX, Show } from "solid-js";
 import { activeSession } from "../../../app/navigation";
+import { openFile } from "../../../app/routing";
+import { Button } from "../../../ui/Button";
 import { CodeOutput } from "../../../ui/CodeOutput";
 
 type ToolState = SessionMessageAssistantTool["state"];
+
+export function ViewFileButton(props: { path: string }): JSX.Element {
+  return (
+    <Show when={props.path && activeSession()?.location.directory}>
+      {(directory) => (
+        <div class="px-3 py-2">
+          <Button size="sm" onClick={() => openFile(props.path, directory())}>
+            {isMarkdownPath(props.path) ? "View Markdown" : "View file"}
+          </Button>
+        </div>
+      )}
+    </Show>
+  );
+}
+
+export function inputFilePath(state: ToolState): string {
+  return inputString(state, "path") || inputString(state, "filePath");
+}
 
 /** Whether the tool input is streaming or the tool is running. */
 export function isActive(state: ToolState): boolean {

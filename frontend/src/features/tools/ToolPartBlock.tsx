@@ -11,10 +11,30 @@ import X from "lucide-solid/icons/x";
 import { Match, Switch } from "solid-js";
 import { CodeOutput } from "../../ui/CodeOutput";
 import { Disclosure, DisclosureSummary } from "../../ui/Disclosure";
-import { OutputSection } from "./renderers/shared";
+import { OutputSection, ViewFileButton } from "./renderers/shared";
 
 interface Props {
   part: ToolPart;
+}
+
+function patchFilePath(part: ToolPart): string {
+  if (part.name !== "patch" || part.state.status !== "completed") return "";
+
+  // The result metadata names the destination for moves and marks deletions.
+  const files = part.state.metadata?.files;
+  if (!Array.isArray(files) || files.length !== 1) return "";
+  const [file]: unknown[] = files;
+  if (
+    typeof file === "object" &&
+    file !== null &&
+    "status" in file &&
+    (file.status === "added" || file.status === "modified") &&
+    "file" in file &&
+    typeof file.file === "string"
+  ) {
+    return file.file;
+  }
+  return "";
 }
 
 export function ToolPartBlock(props: Props) {
@@ -51,6 +71,7 @@ export function ToolPartBlock(props: Props) {
           </Match>
         </Switch>
       </DisclosureSummary>
+      <ViewFileButton path={patchFilePath(props.part)} />
       <CodeOutput compact class="border-t border-border px-3 py-1.5">
         {inputText()}
       </CodeOutput>

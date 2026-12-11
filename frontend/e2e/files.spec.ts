@@ -1,5 +1,6 @@
 import { mkdir, readFile, truncate, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import type { SessionMessageToolStateCompleted } from "@opencode/client";
 import { MAX_IMAGE_PREVIEW_BYTES } from "../../plugin/src/file-preview";
 import { expect, send, test } from "./browser";
 import { assistant, history, openSession } from "./data";
@@ -625,6 +626,81 @@ test("Read tool previews extensionless text without filename allowlisting", asyn
   await expect(
     app.getByRole("region", { name: "Code viewer" }).locator("pre code"),
   ).toHaveText("A UTF-8 config with no extension: café");
+});
+
+test("file-changing tools preview the current file when there is one result", async ({
+  app,
+  workspace,
+}) => {
+  const written = "written.md";
+  const edited = "edited.txt";
+  const moved = "moved #1.txt";
+  await Promise.all([
+    writeFile(join(workspace.directory, written), "# Written document\n"),
+    writeFile(join(workspace.directory, edited), "Edited text\n"),
+    writeFile(join(workspace.directory, moved), "Moved text\n"),
+  ]);
+  const changedFiles = [
+    { file: moved, status: "modified" },
+    { file: written, status: "added" },
+  ];
+  const tools: (Pick<SessionMessageToolStateCompleted, "input" | "metadata"> & {
+    name: string;
+  })[] = [
+    { name: "write", input: { path: written } },
+    { name: "edit", input: { filePath: join(workspace.directory, edited) } },
+    {
+      name: "patch",
+      input: {
+        patchText: `*** Begin Patch\n*** Update File: original.txt\n*** Move to: ${moved}\n*** End Patch`,
+      },
+      metadata: { files: changedFiles.slice(0, 1) },
+    },
+    { name: "patch", input: {}, metadata: { files: changedFiles } },
+    {
+      name: "patch",
+      input: {},
+      metadata: { files: [{ file: "deleted.txt", status: "deleted" }] },
+    },
+  ];
+  const now = Date.now();
+  const session = await history(workspace.directory, "Changed files", [
+    assistant(
+      tools.map(({ name, input, metadata }, index) => ({
+        type: "tool",
+        id: `changed-file-${index}`,
+        name,
+        time: { created: now, completed: now },
+        state: {
+          status: "completed",
+          input,
+          metadata,
+          content: [{ type: "text", text: "Done." }],
+        },
+      })),
+    ),
+  ]);
+  await openSession(app, session.id);
+
+  const cards = app.locator(".tool-block");
+  const markdown = app.getByRole("region", { name: "Markdown viewer" });
+  const code = app.getByRole("region", { name: "Code viewer" });
+  for (const [index, button, viewer, text] of [
+    [0, "View Markdown", markdown, "Written document"],
+    [1, "View file", code, "Edited text"],
+    [2, "View file", code, "Moved text"],
+  ] as const) {
+    const card = cards.nth(index);
+    await card.locator("summary").click();
+    await card.getByRole("button", { name: button, exact: true }).click();
+    await expect(viewer).toContainText(text);
+    await viewer.getByRole("button", { name: "Close viewer" }).click();
+  }
+  for (const index of [3, 4]) {
+    const card = cards.nth(index);
+    await card.locator("summary").click();
+    await expect(card.getByRole("button", { name: /^View / })).toHaveCount(0);
+  }
 });
 
 test("image previews sniff the type, refresh bytes, and show decode errors", async ({
