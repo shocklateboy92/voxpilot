@@ -33,14 +33,18 @@ export function createAttachmentDrop(draft: Accessor<ComposerDraft>) {
     onDragOver(event: DragEvent) {
       if (!hasFiles(event)) return;
       event.preventDefault();
+      const current = draft();
       if (event.dataTransfer)
-        event.dataTransfer.dropEffect = draft().sending() ? "none" : "copy";
+        event.dataTransfer.dropEffect =
+          current.sending() || current.convertingAttachments()
+            ? "none"
+            : "copy";
     },
     onDrop(event: DragEvent) {
       if (!hasFiles(event)) return;
       event.preventDefault();
       reset();
-      draft().addFiles(Array.from(event.dataTransfer?.files ?? []));
+      void draft().addFiles(Array.from(event.dataTransfer?.files ?? []));
     },
     onDragEnd: reset,
   };

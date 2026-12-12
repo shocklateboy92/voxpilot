@@ -10,6 +10,9 @@ const image = {
   mimeType: "image/png",
   buffer: Buffer.from(png, "base64"),
 };
+// A 32 × 24 red image encoded as HEIC with libheif.
+const heic =
+  "AAAAHGZ0eXBoZWljAAAAAG1pZjFoZWljbWlhZgAAAXxtZXRhAAAAAAAAACFoZGxyAAAAAAAAAABwaWN0AAAAAAAAAAAAAAAAAAAAACJpbG9jAAAAAERAAAEAAQAAAAABoAABAAAAAAAAADYAAAAjaWluZgAAAAAAAQAAABVpbmZlAgAAAAABAABodmMxAAAAAA5waXRtAAAAAAABAAAA/GlwcnAAAADcaXBjbwAAAHVodmNDAQNwAAAAkAAAAAAAHvAA/P34+AAADwNgAAEAGEABDAH//wNwAAADAJAAAAMAAAMAHroCQGEAAQApQgEBA3AAAAMAkAAAAwAAAwAeoCCBBZbqrprm4CGgwIAAAAyAAAADAIRiAAEABkQBwXPBiQAAABNjb2xybmNseAABAA0ABoAAAAAUaXNwZQAAAAAAAABAAAAAQAAAAChjbGFwAAAAIAAAAAEAAAAYAAAAAf///+AAAAAC////2AAAAAIAAAAQcGl4aQAAAAADCAgIAAAAGGlwbWEAAAAAAAAAAQABBYECAwWEAAAAPm1kYXQAAAAyKAGvBPIWhzRxZNLf/Jd///8rTey/kupBJtUI7P1SxGAmv3XroGTEzROpbNAoK6inXqY=";
 
 test("native prompts normalize inline files without a custom upload endpoint", async ({
   workspace,
@@ -27,6 +30,64 @@ test("native prompts normalize inline files without a custom upload endpoint", a
   expect(admitted.payload.files).toMatchObject([
     { name: "red.png", mime: "image/png", data: png },
   ]);
+});
+
+test("dropping HEIC previews and submits PNG, and a corrupt HEIF does not block the batch", async ({
+  app,
+}) => {
+  await app.locator("main.app").evaluate((element, base64) => {
+    const files = new DataTransfer();
+    files.items.add(
+      new File(["invalid image"], "broken.heif", { type: "image/heif" }),
+    );
+    // Some drag sources leave File.type blank.
+    files.items.add(
+      new File(
+        [Uint8Array.from(atob(base64), (character) => character.charCodeAt(0))],
+        "Shared.HEIC",
+      ),
+    );
+    element.dispatchEvent(
+      new DragEvent("drop", {
+        dataTransfer: files,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  }, heic);
+  await expect(
+    app.getByText(
+      "broken.heif: Could not convert this HEIC or HEIF image to PNG.",
+    ),
+  ).toBeVisible();
+  await app.getByRole("button", { name: "Preview Shared.png" }).click();
+  const preview = app.getByRole("img", { name: "Shared.png", exact: true });
+  await expect
+    .poll(() =>
+      preview.evaluate((image: HTMLImageElement) => image.naturalWidth),
+    )
+    .toBe(32);
+  await app.keyboard.press("Escape");
+  await app.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(app).toHaveURL(/#ses/);
+  await expect(
+    app.getByRole("button", { name: "View Shared.png" }),
+  ).toBeVisible();
+  const sessionID = new URL(app.url()).hash.slice(1);
+  await expect
+    .poll(async () => {
+      const { data: messages } = await client.message.list({ sessionID });
+      return messages.find((message) => message.type === "user");
+    })
+    .toMatchObject({
+      files: [
+        {
+          name: "Shared.png",
+          mime: "image/png",
+          data: expect.stringMatching(/^iVBORw0KGgo/),
+        },
+      ],
+    });
 });
 
 test("images send in new and existing chats, including image-only messages, and survive reload", async ({
@@ -110,7 +171,7 @@ test("picker validation is explicit and attachments stay usable at narrow widths
   ]);
   await expect(
     app.getByText(
-      "notes.txt: VoxPilot currently supports PNG, JPEG, WebP, and GIF images only.",
+      "notes.txt: VoxPilot supports PNG, JPEG, WebP, GIF, HEIC, and HEIF images only.",
       { exact: true },
     ),
   ).toBeVisible();

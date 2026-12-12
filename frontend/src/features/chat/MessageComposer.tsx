@@ -130,7 +130,12 @@ export function MessageComposer(props: {
       take.attach(recording);
       if (mounted && untrack(() => props.sessionID) === sessionID)
         controls?.expand();
-      void take.transcribe();
+      const pending = current.pendingAttachments();
+      if (pending) {
+        void pending.then(() => {
+          if (current.recording()?.voice === take) return take.transcribe();
+        });
+      } else void take.transcribe();
     };
   }
   const pendingRecording = () => {
@@ -138,6 +143,7 @@ export function MessageComposer(props: {
     return recording && recording.voice.phase() !== "ready";
   };
   const busy = () => Boolean(props.disabled) || draft().sending();
+  const attachmentsBusy = () => busy() || draft().convertingAttachments();
   const modelWarning = createMemo(() => {
     if (!draft().attachments().length) return undefined;
     const selected = selectedModel();
@@ -183,7 +189,12 @@ export function MessageComposer(props: {
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     const current = draft();
-    if (busy() || props.streaming || recordingActive() || pendingRecording())
+    if (
+      attachmentsBusy() ||
+      props.streaming ||
+      recordingActive() ||
+      pendingRecording()
+    )
       return;
     const submitted = current.snapshot();
     const recording = current.recording();
@@ -241,11 +252,14 @@ export function MessageComposer(props: {
         <Show when={draft().attachments().length}>
           <AttachmentStrip
             attachments={draft().attachments()}
-            disabled={busy()}
+            disabled={attachmentsBusy()}
             onRemove={(id) => draft().removeAttachment(id)}
           />
         </Show>
         <div id={hintID} aria-live="polite" class="text-left text-xs">
+          <Show when={draft().convertingAttachments()}>
+            <p class="px-1 py-1 text-muted">Converting HEIC or HEIF to PNG…</p>
+          </Show>
           <For each={draft().errors()}>
             {(error) => <p class="px-1 py-1 text-error">{error}</p>}
           </For>
@@ -352,9 +366,11 @@ export function MessageComposer(props: {
             accept={ATTACHMENT_ACCEPT}
             aria-label="Attach images"
             class="hidden"
-            disabled={busy()}
+            disabled={attachmentsBusy()}
             onChange={(event) => {
-              draft().addFiles(Array.from(event.currentTarget.files ?? []));
+              void draft().addFiles(
+                Array.from(event.currentTarget.files ?? []),
+              );
               event.currentTarget.value = "";
             }}
           />
@@ -381,7 +397,7 @@ export function MessageComposer(props: {
                 const files = clipboardFiles(event);
                 if (!files.length) return;
                 event.preventDefault();
-                draft().addFiles(files);
+                void draft().addFiles(files);
                 // Some clipboards contain both an image and a useful text caption.
                 const text = event.clipboardData?.getData("text/plain");
                 if (text) {
@@ -401,8 +417,8 @@ export function MessageComposer(props: {
             class="col-start-1 row-start-2 @min-[30rem]/composer:row-start-1"
             variant="ghost"
             aria-label="Attach files"
-            title="Attach images (PNG, JPEG, WebP, GIF; 10 MiB each, 20 MiB total)"
-            disabled={busy()}
+            title="Attach images (PNG, JPEG, WebP, GIF, HEIC, HEIF; 10 MiB each, 20 MiB total)"
+            disabled={attachmentsBusy()}
             onPointerDown={(event) => event.preventDefault()}
             onClick={() => picker?.click()}
           >
@@ -469,9 +485,13 @@ export function MessageComposer(props: {
                     type="submit"
                     variant="primary"
                     aria-label="Send"
-                    aria-busy={draft().sending()}
+                    aria-busy={
+                      draft().sending() || draft().convertingAttachments()
+                    }
                     disabled={
-                      busy() || recordingActive() || Boolean(pendingRecording())
+                      attachmentsBusy() ||
+                      recordingActive() ||
+                      Boolean(pendingRecording())
                     }
                     onPointerDown={(event) => event.preventDefault()}
                   >

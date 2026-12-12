@@ -28,6 +28,7 @@
     "@opencode/client": "^2.3.2",
     "@solidjs/meta": "^0.29.8",
     "@solidjs/router": "^1.0.3",
+    "heic-to": "^1.6.7",
     "lucide-solid": "^0.575.0",
     "markdown-it": "^14.3.3",
     "mermaid": "^12.3.0",

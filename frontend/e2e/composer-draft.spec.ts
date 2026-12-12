@@ -183,6 +183,6 @@ test("draft limits, revisions, transfers, and object-URL cleanup", async ({
   expect(result.validationErrors[0]).toContain("empty");
   expect(result.validationErrors[1]).toContain("10 MiB");
   expect(result.validationErrors[2]).toContain(
-    "supports PNG, JPEG, WebP, and GIF",
+    "supports PNG, JPEG, WebP, GIF, HEIC, and HEIF",
   );
 });

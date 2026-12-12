@@ -5,7 +5,13 @@ import {
   type ViewerContext,
   type ViewerSelection,
 } from "../../platform/prompt-files";
-import { attachmentError } from "./attachments/attachment-policy";
+import {
+  attachmentFileError,
+  convertHeifAttachment,
+  isHeifAttachment,
+  MAX_ATTACHMENTS,
+  MAX_MESSAGE_BYTES,
+} from "./attachments/attachment-policy";
 import type { VoiceTake } from "./create-voice-take";
 
 export interface DraftAttachment {
@@ -29,6 +35,7 @@ function createComposerDraft() {
   const [text, updateText] = createSignal("");
   const [attachments, setAttachments] = createSignal<DraftAttachment[]>([]);
   const [errors, setErrors] = createSignal<string[]>([]);
+  const [convertingAttachments, setConvertingAttachments] = createSignal(false);
   const [sending, setSending] = createSignal(false);
   const [references, setReferences] = createSignal<DraftReference[]>([]);
   const [recording, updateRecording] = createSignal<DraftRecording>();
@@ -38,6 +45,8 @@ function createComposerDraft() {
   // IDs are draft-local and never sent to the server. Avoid secure-context-only
   // APIs such as crypto.randomUUID(), since LAN development also uses HTTP.
   let nextAttachmentID = 0;
+  let pendingAttachments: Promise<void> | undefined;
+  let disposed = false;
 
   function setText(value: string) {
     textRevision += 1;
@@ -45,28 +54,71 @@ function createComposerDraft() {
   }
 
   function addFiles(files: readonly File[]) {
-    if (sending()) return;
-    const next = [...attachments()];
+    if (disposed || sending() || convertingAttachments()) return;
+    const task = prepareFiles(files);
+    if (convertingAttachments()) pendingAttachments = task;
+    return task;
+  }
+
+  async function prepareFiles(files: readonly File[]) {
+    const accepted: File[] = [];
     const rejected: string[] = [];
-    for (const file of files) {
-      const error = attachmentError(
-        file,
-        next.map((entry) => entry.file),
-      );
-      if (error) {
-        rejected.push(error);
-        continue;
+    try {
+      for (const original of files) {
+        if (disposed) return;
+        const error = attachmentFileError(original);
+        if (error) {
+          rejected.push(error);
+          continue;
+        }
+        if (attachments().length + accepted.length >= MAX_ATTACHMENTS) {
+          rejected.push(
+            `${original.name}: VoxPilot’s limit is 10 attachments per message.`,
+          );
+          continue;
+        }
+        let file = original;
+        if (isHeifAttachment(original)) {
+          setConvertingAttachments(true);
+          try {
+            file = await convertHeifAttachment(original);
+          } catch {
+            rejected.push(
+              `${original.name}: Could not convert this HEIC or HEIF image to PNG.`,
+            );
+            continue;
+          }
+          const conversionError = attachmentFileError(file);
+          if (conversionError) {
+            rejected.push(conversionError);
+            continue;
+          }
+        }
+        const totalBytes =
+          attachments().reduce((total, entry) => total + entry.file.size, 0) +
+          accepted.reduce((total, entry) => total + entry.size, file.size);
+        if (totalBytes > MAX_MESSAGE_BYTES) {
+          rejected.push(
+            `${file.name}: VoxPilot’s total attachment limit is 20 MiB per message.`,
+          );
+          continue;
+        }
+        accepted.push(file);
       }
-      next.push({
+      if (disposed) return;
+      const added = accepted.map((file) => ({
         id: String(nextAttachmentID++),
         file,
         previewUrl: URL.createObjectURL(file),
+      }));
+      batch(() => {
+        setAttachments((entries) => [...entries, ...added]);
+        setErrors(rejected);
       });
+    } finally {
+      pendingAttachments = undefined;
+      setConvertingAttachments(false);
     }
-    batch(() => {
-      setAttachments(next);
-      setErrors(rejected);
-    });
   }
 
   function removeAttachment(id: string) {
@@ -118,6 +170,7 @@ function createComposerDraft() {
   }
 
   function dispose() {
+    disposed = true;
     for (const entry of attachments()) URL.revokeObjectURL(entry.previewUrl);
     setAttachments([]);
     setReferences([]);
@@ -132,6 +185,8 @@ function createComposerDraft() {
     errors,
     sending,
     setSending,
+    convertingAttachments,
+    pendingAttachments: () => pendingAttachments,
     addFiles,
     removeAttachment,
     references,

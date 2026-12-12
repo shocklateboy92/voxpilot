@@ -8,27 +8,38 @@ export const IMAGE_TYPES = [
   "image/webp",
   "image/gif",
 ];
-export const ATTACHMENT_ACCEPT = IMAGE_TYPES.join(",");
+const HEIF_TYPES = ["image/heic", "image/heif"];
+const HEIF_EXTENSION = /\.hei[cf]$/i;
+export const ATTACHMENT_ACCEPT = [
+  ...IMAGE_TYPES,
+  ...HEIF_TYPES,
+  ".heic",
+  ".heif",
+].join(",");
 
 export function isPreviewableImage(mime: string): boolean {
   return IMAGE_TYPES.includes(mime);
 }
 
-export function attachmentError(
-  file: File,
-  existing: readonly File[],
-): string | undefined {
-  if (!isPreviewableImage(file.type))
-    return `${file.name}: VoxPilot currently supports PNG, JPEG, WebP, and GIF images only.`;
+export function isHeifAttachment(file: File): boolean {
+  return (
+    HEIF_TYPES.includes(file.type) ||
+    ((!file.type || file.type === "application/octet-stream") &&
+      HEIF_EXTENSION.test(file.name))
+  );
+}
+
+export function attachmentFileError(file: File): string | undefined {
+  if (!isPreviewableImage(file.type) && !isHeifAttachment(file))
+    return `${file.name}: VoxPilot supports PNG, JPEG, WebP, GIF, HEIC, and HEIF images only.`;
   if (file.size === 0) return `${file.name}: this file is empty.`;
   if (file.size > MAX_FILE_BYTES)
     return `${file.name}: VoxPilot’s limit is 10 MiB per file.`;
-  if (existing.length >= MAX_ATTACHMENTS)
-    return `${file.name}: VoxPilot’s limit is 10 attachments per message.`;
-  if (
-    existing.reduce((total, entry) => total + entry.size, file.size) >
-    MAX_MESSAGE_BYTES
-  )
-    return `${file.name}: VoxPilot’s total attachment limit is 20 MiB per message.`;
-  return undefined;
+}
+
+export async function convertHeifAttachment(file: File): Promise<File> {
+  const { heicTo } = await import("heic-to/csp");
+  const png = await heicTo({ blob: file, type: "image/png" });
+  const name = file.name.replace(HEIF_EXTENSION, "");
+  return new File([png], `${name}.png`, { type: png.type });
 }
