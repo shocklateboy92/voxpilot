@@ -35,6 +35,7 @@ import { defaultModelData, modelData } from "./model-utils";
 import { PastedReferences, PasteReferenceButton } from "./PastedReferences";
 import { composerMode, selectedModel, setComposerMode } from "./preferences";
 import type { ReadingControls } from "./reading-controls";
+import { SaveToDirectory } from "./SaveToDirectory";
 import { SelectionReference } from "./SelectionReference";
 import { type RecordedAudio, VoiceRecorder } from "./VoiceRecorder";
 import { VoiceTranscription } from "./VoiceTranscription";
@@ -57,7 +58,7 @@ export function MessageComposer(props: {
   viewerContext?: ViewerContext;
   onSelectionPointerDown?: () => void;
   onCaptureSelection?: () => void;
-  voiceDirectory?: string;
+  directory?: string;
   readVoiceVocabulary?: (
     directory: string,
     signal: AbortSignal,
@@ -69,6 +70,11 @@ export function MessageComposer(props: {
   let picker: HTMLInputElement | undefined;
   const hintID = createUniqueId();
   const draft = createMemo(() => composerDraft(props.sessionID));
+  // Discard the open save dialog when the active session or destination changes.
+  const saveTarget = createMemo(() => {
+    const directory = props.directory;
+    return directory ? { directory, sessionID: props.sessionID } : undefined;
+  });
   const [recordingActive, setRecordingActive] = createSignal(false);
   const hideIdleRecorder = () =>
     compact() && Boolean(props.streaming) && !recordingActive();
@@ -77,7 +83,7 @@ export function MessageComposer(props: {
     { refetch: refreshVocabulary, mutate: setVocabularyError },
   ] = createResource(
     () => {
-      const directory = props.voiceDirectory;
+      const directory = props.directory;
       return directory
         ? { directory, read: props.readVoiceVocabulary }
         : undefined;
@@ -103,7 +109,7 @@ export function MessageComposer(props: {
     const current = draft();
     current.setRecording(undefined);
     const sessionID = props.sessionID;
-    const directory = props.voiceDirectory;
+    const directory = props.directory;
     const read = props.readVoiceVocabulary;
     const send = props.onSend;
     const controls = props.readingControls;
@@ -111,13 +117,13 @@ export function MessageComposer(props: {
       owned: () =>
         mounted &&
         props.sessionID === sessionID &&
-        (directory === undefined || props.voiceDirectory === directory),
+        (directory === undefined || props.directory === directory),
       vocabulary: async (signal) => {
         // Capture the reader/directory before permission awaits; do not read a
         // newly selected project's vocabulary for this recording.
         if (!directory || !read) return undefined;
         const vocabulary = await read(directory, signal);
-        if (mounted && props.voiceDirectory === directory)
+        if (mounted && props.directory === directory)
           setVocabularyError(vocabularyBudgetError(vocabulary.terms));
         return vocabulary;
       },
@@ -306,7 +312,7 @@ export function MessageComposer(props: {
                     busy() ||
                     Boolean(props.streaming) ||
                     !speechConnection() ||
-                    !props.voiceDirectory ||
+                    !props.directory ||
                     vocabularyError.loading ||
                     Boolean(vocabularyError())
                   }
@@ -431,6 +437,14 @@ export function MessageComposer(props: {
                   draft={current}
                   disabled={busy()}
                   compact={typing()}
+                />
+              )}
+            </Show>
+            <Show when={saveTarget()} keyed>
+              {(target) => (
+                <SaveToDirectory
+                  directory={target.directory}
+                  disabled={busy()}
                 />
               )}
             </Show>

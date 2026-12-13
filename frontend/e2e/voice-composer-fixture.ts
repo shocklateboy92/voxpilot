@@ -50,7 +50,7 @@ export function mount() {
         get sessionID() {
           return sessionID();
         },
-        get voiceDirectory() {
+        get directory() {
           return directory();
         },
         get streaming() {

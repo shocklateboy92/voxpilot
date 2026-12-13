@@ -240,7 +240,7 @@ export function NewSessionPage(
           <MessageComposer
             disabled={busy()}
             onSend={handleSubmit}
-            voiceDirectory={chatDirectory()}
+            directory={chatDirectory()}
             readVoiceVocabulary={(directory, signal) =>
               fetchVocabulary(directory, client, signal)
             }

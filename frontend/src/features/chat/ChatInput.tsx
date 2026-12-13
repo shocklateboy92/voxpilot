@@ -83,7 +83,7 @@ export function ChatInput(props: ChatInputProps) {
         viewerContext={props.viewerContext}
         onSelectionPointerDown={selection.freeze}
         onCaptureSelection={attachSelection}
-        voiceDirectory={activeSession()?.location.directory}
+        directory={activeSession()?.location.directory}
         readVoiceVocabulary={(directory, signal) =>
           fetchVocabulary(directory, client, signal)
         }
