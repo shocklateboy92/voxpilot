@@ -192,8 +192,7 @@ export function MessageComposer(props: {
     onCleanup(() => observer.disconnect());
   });
 
-  async function submit(event: SubmitEvent) {
-    event.preventDefault();
+  async function submit() {
     const current = draft();
     if (
       attachmentsBusy() ||
@@ -234,7 +233,10 @@ export function MessageComposer(props: {
     <ComposerForm
       compact={compact()}
       data-composer-mode={composerMode()}
-      onSubmit={(event) => void submit(event)}
+      onSubmit={(event) => {
+        event.preventDefault();
+        void submit();
+      }}
     >
       <SelectionReference draft={draft()} disabled={busy()} />
       <Show
@@ -398,6 +400,15 @@ export function MessageComposer(props: {
               onPointerDown={() => props.onSelectionPointerDown?.()}
               onFocus={() => props.onCaptureSelection?.()}
               onClick={() => props.onCaptureSelection?.()}
+              onKeyDown={(event) => {
+                if (
+                  event.key === "Enter" &&
+                  (event.ctrlKey || event.metaKey)
+                ) {
+                  event.preventDefault();
+                  void submit();
+                }
+              }}
               onInput={(event) => draft().setText(event.currentTarget.value)}
               onPaste={(event) => {
                 const files = clipboardFiles(event);

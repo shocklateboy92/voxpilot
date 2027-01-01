@@ -118,7 +118,7 @@ layout changes cannot move a button between pointer-down and click. Keyboard
 activation still works normally.
 When composing from a viewer, capture its selection before focus moves. Show the
 excerpt as a previewable, removable draft chip, including in compact voice mode.
-Enter inserts a newline in the composer on all devices; use Send to submit.
+Enter inserts a newline in the composer on all devices; Ctrl+Enter (Cmd+Enter on macOS) or Send submits.
 Below 30rem of composer content width, text mode gives the textarea its own
 full-width row above the actions. At wider sizes the actions stay inline.
 Base the layout on the composer container, not the viewport or draft length.

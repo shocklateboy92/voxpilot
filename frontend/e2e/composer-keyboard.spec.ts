@@ -102,6 +102,18 @@ for (const touch of [false, true]) {
       await expect(nav).toBeVisible();
       await expect(shell).toHaveCSS("padding-bottom", "68px");
     });
+
+    test("Ctrl+Enter submits without inserting a newline", async ({ page }) => {
+      await page.getByRole("button", { name: "Type", exact: true }).click();
+      const input = page.getByRole("textbox", { name: "Message", exact: true });
+      const sent = page.getByLabel("Sent message");
+      await input.fill("Sent with Ctrl+Enter");
+      await input.press("Control+Enter");
+      await expect(sent).toHaveText("Sent with Ctrl+Enter");
+      // The fixture rejects the send, so the draft stays; the shortcut must
+      // not have inserted a newline into it.
+      await expect(input).toHaveValue("Sent with Ctrl+Enter");
+    });
   });
 }
 
