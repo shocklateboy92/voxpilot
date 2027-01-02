@@ -3,6 +3,7 @@ const MIB = 1024 * 1024;
 export const MAX_CODE_PREVIEW_LENGTH = 100_000;
 export const MAX_MARKDOWN_PREVIEW_BYTES = 5 * MIB;
 export const MAX_IMAGE_PREVIEW_BYTES = 20 * MIB;
+export const MAX_AUDIO_PREVIEW_BYTES = 20 * MIB;
 
 export function formatMiB(bytes: number): string {
   return `${bytes / MIB} MiB`;

@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  MAX_AUDIO_PREVIEW_BYTES,
   MAX_CODE_PREVIEW_LENGTH,
   MAX_IMAGE_PREVIEW_BYTES,
 } from "../src/file-preview";
@@ -21,6 +22,12 @@ const PNG = Buffer.from(
   "hex",
 );
 
+// Minimal WAV header: `file` recognizes audio/x-wav from the RIFF/WAVE chunks.
+const WAV = Buffer.from(
+  "524946462400000057415645666d7420100000000100010044ac000088580100020010006461746100000000",
+  "hex",
+);
+
 test("detects images by bytes rather than extension", async () => {
   const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>';
   const path = join(directory, "drawing");
@@ -34,6 +41,17 @@ test("detects images by bytes rather than extension", async () => {
   await expect(
     readFilePreview(mislabeled, { imageOnly: true }),
   ).rejects.toThrow("not recognized as an image");
+});
+
+test("detects audio by bytes rather than extension", async () => {
+  const path = join(directory, "mislabeled.txt");
+  await writeFile(path, WAV);
+  expect(await readFilePreview(path)).toEqual({
+    audio: { mime: "audio/x-wav", size: WAV.length },
+  });
+  await expect(readFilePreview(path, { imageOnly: true })).rejects.toThrow(
+    "not recognized as an image",
+  );
 });
 
 test("only checks for NUL within the first 8,000 bytes", async () => {
@@ -73,6 +91,10 @@ test("rejects oversized files with the limit for their kind", async () => {
   await writeFile(image, PNG);
   await truncate(image, MAX_IMAGE_PREVIEW_BYTES + 1);
   await expect(readFilePreview(image)).rejects.toThrow("20 MiB");
+  const audio = join(directory, "large.wav");
+  await writeFile(audio, WAV);
+  await truncate(audio, MAX_AUDIO_PREVIEW_BYTES + 1);
+  await expect(readFilePreview(audio)).rejects.toThrow("20 MiB");
 });
 
 test("rejects non-regular files and relative paths", async () => {

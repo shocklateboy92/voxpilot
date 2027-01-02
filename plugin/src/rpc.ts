@@ -2,6 +2,7 @@
 import { Rpc } from "@opencode/plugin/rpc";
 import { z } from "zod";
 import {
+  MAX_AUDIO_PREVIEW_BYTES,
   MAX_CODE_PREVIEW_LENGTH,
   MAX_IMAGE_PREVIEW_BYTES,
 } from "./file-preview";
@@ -61,6 +62,12 @@ export const ImagePreviewInfo = z.object({
 });
 export type ImagePreviewInfo = z.infer<typeof ImagePreviewInfo>;
 
+export const AudioPreviewInfo = z.object({
+  mime: z.string().regex(/^audio\/[a-z\d][a-z\d.+-]*$/i),
+  size: z.number().int().positive().max(MAX_AUDIO_PREVIEW_BYTES),
+});
+export type AudioPreviewInfo = z.infer<typeof AudioPreviewInfo>;
+
 export const VOCABULARY_MAX_TERMS = 100;
 export const VocabularyFile = z.array(VocabularyTerm).max(VOCABULARY_MAX_TERMS);
 
@@ -103,6 +110,7 @@ export const VoxPilotRpc = Rpc.define({
       output: z.union([
         z.object({ text: z.string() }),
         z.object({ image: ImagePreviewInfo }),
+        z.object({ audio: AudioPreviewInfo }),
         z.object({ error: z.string() }),
       ]),
     },

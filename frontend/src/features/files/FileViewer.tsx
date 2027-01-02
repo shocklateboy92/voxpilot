@@ -30,6 +30,8 @@ import { IconButton } from "../../ui/IconButton";
 import { MarkdownView } from "../../ui/MarkdownView";
 import { Spinner } from "../../ui/Spinner";
 import type { ReadingControls } from "../chat/reading-controls";
+import { AudioPreview } from "./AudioPreview";
+import { readAudioBlob } from "./audio-preview";
 import { CodePreview } from "./CodePreview";
 import { type FileRequest, fileUrl } from "./file-state";
 import { IMAGE_DECODE_ERROR, ImagePreview } from "./ImagePreview";
@@ -40,6 +42,7 @@ const NO_SWIPE = () => false;
 type LoadedFile = { request: FileRequest } & (
   | { kind: "markdown" | "code"; text: string }
   | { kind: "image"; blob: Blob }
+  | { kind: "audio"; blob: Blob }
   | { kind: "error"; error: string }
 );
 
@@ -100,6 +103,14 @@ function OpenFileViewer(props: FileViewerProps) {
           );
           return { kind: "image", request, blob };
         }
+        if ("audio" in result) {
+          const blob = await readAudioBlob(
+            request.path,
+            result.audio,
+            controller.signal,
+          );
+          return { kind: "audio", request, blob };
+        }
         return {
           kind: isMarkdownPath(request.path) ? "markdown" : "code",
           request,
@@ -119,6 +130,8 @@ function OpenFileViewer(props: FileViewerProps) {
     const value = loaded.latest;
     if (value?.kind === "image" && isCurrent(value.request))
       return "Image viewer";
+    if (value?.kind === "audio" && isCurrent(value.request))
+      return "Audio viewer";
     return isMarkdownPath(currentFile()?.path ?? "")
       ? "Markdown viewer"
       : "Code viewer";
@@ -269,6 +282,14 @@ function OpenFileViewer(props: FileViewerProps) {
                     <ImagePreview
                       blob={image().blob}
                       path={image().request.path}
+                    />
+                  )}
+                </Show>
+                <Show when={value.kind === "audio" && value}>
+                  {(audio) => (
+                    <AudioPreview
+                      blob={audio().blob}
+                      path={audio().request.path}
                     />
                   )}
                 </Show>

@@ -758,6 +758,56 @@ test("image previews sniff the type, refresh bytes, and show decode errors", asy
   expect(downloads).toBe(0);
 });
 
+test("audio previews sniff the type and play with native controls", async ({
+  app,
+  workspace,
+}) => {
+  const sampleRate = 8000;
+  const wav = (seconds: number) => {
+    const data = Buffer.alloc(Math.floor(seconds * sampleRate) * 2);
+    for (let i = 0; i < data.length / 2; i++) {
+      data.writeInt16LE(
+        Math.round(10000 * Math.sin((2 * Math.PI * 440 * i) / sampleRate)),
+        i * 2,
+      );
+    }
+    const header = Buffer.alloc(44);
+    header.write("RIFF", 0);
+    header.writeUInt32LE(36 + data.length, 4);
+    header.write("WAVE", 8);
+    header.write("fmt ", 12);
+    header.writeUInt32LE(16, 16);
+    header.writeUInt16LE(1, 20);
+    header.writeUInt16LE(1, 22);
+    header.writeUInt32LE(sampleRate, 24);
+    header.writeUInt32LE(sampleRate * 2, 28);
+    header.writeUInt16LE(2, 32);
+    header.writeUInt16LE(16, 34);
+    header.write("data", 36);
+    header.writeUInt32LE(data.length, 40);
+    return Buffer.concat([header, data]);
+  };
+  // A misleading extension: classification is by content, not filename.
+  const path = join(workspace.directory, "sound.txt");
+  await writeFile(path, wav(0.5));
+  const session = await history(workspace.directory, "Audio previews", [
+    assistant([{ type: "text", text: "[Sound](sound.txt)" }]),
+  ]);
+  await openSession(app, session.id, { reading: true });
+  await app.getByRole("link", { name: "Sound" }).click();
+  const viewer = app.getByRole("region", { name: "Audio viewer" });
+  const audio = viewer.locator("audio");
+  await expect(audio).toBeVisible();
+  await expect
+    .poll(() =>
+      audio.evaluate(
+        (element) => element instanceof HTMLAudioElement && element.duration,
+      ),
+    )
+    .toBeCloseTo(0.5, 3);
+  await expect(audio).toHaveAttribute("src", /^blob:/);
+});
+
 test("Read tool previews files outside the session with linked documents and images", async ({
   app,
   workspace,

@@ -4,17 +4,21 @@ import { isAbsolute } from "node:path";
 import {
   formatMiB,
   isMarkdownPath,
+  MAX_AUDIO_PREVIEW_BYTES,
   MAX_CODE_PREVIEW_LENGTH,
   MAX_IMAGE_PREVIEW_BYTES,
   MAX_MARKDOWN_PREVIEW_BYTES,
 } from "../file-preview";
-import { ImagePreviewInfo } from "../rpc";
+import { AudioPreviewInfo, ImagePreviewInfo } from "../rpc";
 
 const MAX_SNIFF_BYTES = 1024 * 1024;
 const BINARY_SAMPLE_BYTES = 8_000;
 const READ_CHUNK_BYTES = 64 * 1024;
 
-export type FilePreview = { text: string } | { image: ImagePreviewInfo };
+export type FilePreview =
+  | { text: string }
+  | { image: ImagePreviewInfo }
+  | { audio: AudioPreviewInfo };
 
 /** Classify and read a file through one handle, so it cannot change kind between checks. */
 export async function readFilePreview(
@@ -35,13 +39,16 @@ export async function readFilePreview(
     if (!info.isFile()) throw notFile();
     const size = info.size;
     const text = textLimits(path);
-    const imageTooLarge = () =>
+    const tooLarge = (maximum: number) =>
       new Error(
-        `This file is too large to preview (maximum ${formatMiB(MAX_IMAGE_PREVIEW_BYTES)}).`,
+        `This file is too large to preview (maximum ${formatMiB(maximum)}).`,
       );
     // Skip sniffing files that no preview kind could accept.
-    if (size > Math.max(text.bytes, MAX_IMAGE_PREVIEW_BYTES))
-      throw text.markdown ? text.tooLarge() : imageTooLarge();
+    if (
+      size >
+      Math.max(text.bytes, MAX_IMAGE_PREVIEW_BYTES, MAX_AUDIO_PREVIEW_BYTES)
+    )
+      throw text.markdown ? text.tooLarge() : tooLarge(MAX_IMAGE_PREVIEW_BYTES);
 
     const sample = await readSample(
       file,
@@ -51,11 +58,18 @@ export async function readFilePreview(
     const mime = sample.length ? await sniffMime(sample, signal) : undefined;
     const image = ImagePreviewInfo.shape.mime.safeParse(mime);
     if (image.success) {
-      if (size > MAX_IMAGE_PREVIEW_BYTES) throw imageTooLarge();
+      if (size > MAX_IMAGE_PREVIEW_BYTES)
+        throw tooLarge(MAX_IMAGE_PREVIEW_BYTES);
       return { image: { mime: image.data, size } };
     }
     if (options.imageOnly)
       throw new Error("This file was not recognized as an image.");
+    const audio = AudioPreviewInfo.shape.mime.safeParse(mime);
+    if (audio.success) {
+      if (size > MAX_AUDIO_PREVIEW_BYTES)
+        throw tooLarge(MAX_AUDIO_PREVIEW_BYTES);
+      return { audio: { mime: audio.data, size } };
+    }
     if (size > text.bytes) throw text.tooLarge();
     return { text: await readText(file, sample, text, signal) };
   } finally {
