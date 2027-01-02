@@ -11,7 +11,16 @@ export function mount() {
   const output = document.querySelector("output");
   if (!main || !output) throw new Error("Missing fixture elements");
   const [sessionID, setSessionID] = createSignal<string | undefined>("first");
-  const [directory, setDirectory] = createSignal("/fixture/original-project");
+  // Derive the directory from a sessions-like list, like the real
+  // activeSession() lookup, so unrelated session updates re-evaluate it.
+  const [sessions, setSessions] = createSignal([
+    { id: "first", directory: "/fixture/original-project", updated: 0 },
+    { id: "second", directory: "/fixture/original-project", updated: 0 },
+    { id: "created", directory: "/fixture/original-project", updated: 0 },
+  ]);
+  const directory = () =>
+    sessions().find((session) => session.id === sessionID())?.directory ??
+    sessions()[0]?.directory;
   const [streaming, setStreaming] = createSignal(false);
   const [compact, setCompact] = createSignal(false);
   const [readingEnabled, setReadingEnabled] = createSignal(false);
@@ -38,7 +47,19 @@ export function mount() {
   document.addEventListener("switch-backend", abortSpeechJobs);
   document.addEventListener("new-session", () => setSessionID(undefined));
   document.addEventListener("switch-project", () =>
-    setDirectory("/fixture/other-project"),
+    setSessions((previous) =>
+      previous.map((session) => ({ ...session, directory: "/fixture/other-project" })),
+    ),
+  );
+  // Replace unrelated session entries, leaving the active directory unchanged.
+  document.addEventListener("touch-other-session", () =>
+    setSessions((previous) =>
+      previous.map((session) =>
+        session.id === sessionID()
+          ? session
+          : { ...session, updated: session.updated + 1 },
+      ),
+    ),
   );
   const dispose = render(
     () =>

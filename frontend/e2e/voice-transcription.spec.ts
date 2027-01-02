@@ -1080,6 +1080,35 @@ test("vocabulary waits for a newly selected project's plugin to load", async ({
   expect(reads).toBe(3);
 });
 
+test("unrelated session updates do not recheck speech vocabulary", async ({
+  page,
+}) => {
+  await mount(page);
+  let reads = 0;
+  await page.route("**/api/rpc/voxpilot/vocabulary**", (route) => {
+    reads++;
+    return route.fulfill({ json: { output: vocabulary() } });
+  });
+  await expect(
+    page.getByRole("button", { name: "Record a message", exact: true }),
+  ).toBeEnabled();
+  reads = 0;
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("touch-other-session")),
+  );
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("touch-other-session")),
+  );
+  await page.waitForTimeout(500);
+  expect(reads).toBe(0);
+  await expect(
+    page.getByRole("status", { name: "Vocabulary status", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Record a message", exact: true }),
+  ).toBeEnabled();
+});
+
 test("vocabulary validation finishes before recording, while Type stays usable", async ({
   page,
 }) => {

@@ -78,17 +78,17 @@ export function MessageComposer(props: {
   const [recordingActive, setRecordingActive] = createSignal(false);
   const hideIdleRecorder = () =>
     compact() && Boolean(props.streaming) && !recordingActive();
+  // Key on the directory string alone. Returning a fresh object (with a
+  // newly created reader) refetched on every unrelated store update,
+  // flashing "Checking speech vocabulary…" in the composer.
   const [
     vocabularyError,
     { refetch: refreshVocabulary, mutate: setVocabularyError },
   ] = createResource(
-    () => {
-      const directory = props.directory;
-      return directory
-        ? { directory, read: props.readVoiceVocabulary }
-        : undefined;
-    },
-    async ({ directory, read }) => {
+    () => props.directory,
+    async (directory) => {
+      // Fetchers run untracked; capture the current reader at fetch time.
+      const read = untrack(() => props.readVoiceVocabulary);
       if (!read) return;
       try {
         return vocabularyBudgetError(
