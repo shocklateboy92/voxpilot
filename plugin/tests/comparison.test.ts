@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { MAX_CODE_PREVIEW_LENGTH } from "../src/file-preview";
 import { captureComparison, git } from "../src/services/comparison";
 
 const roots: string[] = [];
@@ -91,7 +92,7 @@ test("renames remain complete additions/deletions and odd untracked paths are pr
   ).toMatchObject({ beforeContent: "", afterContent: "original\n" });
 });
 
-test("invalid refs, unsupported comparisons, relative workdirs, and binary tracked files fail clearly", async () => {
+test("invalid refs, unsupported comparisons, and relative workdirs fail clearly", async () => {
   const workdir = await repository();
   await expect(
     captureComparison({ workdir, from: "--help", to: "HEAD", mode: "refs" }),
@@ -107,8 +108,43 @@ test("invalid refs, unsupported comparisons, relative workdirs, and binary track
       mode: "refs",
     }),
   ).rejects.toThrow("workdir must be absolute");
+});
+
+test("binary and oversized tracked files are omitted, not fatal", async () => {
+  const workdir = await repository();
   await writeFile(join(workdir, "original.txt"), Buffer.from([0, 1, 2]));
-  await expect(
-    captureComparison({ workdir, from: "HEAD", to: "WORKTREE", mode: "refs" }),
-  ).rejects.toThrow("Binary file cannot be formatted");
+  await writeFile(join(workdir, "delete.txt"), "changed\n");
+  await writeFile(
+    join(workdir, "oversized.txt"),
+    "x".repeat(MAX_CODE_PREVIEW_LENGTH + 1),
+  );
+  await git(workdir, ["add", "oversized.txt"]);
+  const snapshot = await captureComparison({
+    workdir,
+    from: "HEAD",
+    to: "WORKTREE",
+    mode: "refs",
+  });
+  expect(snapshot.files.map((file) => file.filePath)).toEqual(["delete.txt"]);
+});
+
+test("binary and oversized untracked files are omitted", async () => {
+  const workdir = await repository();
+  await writeFile(join(workdir, "binary.dat"), Buffer.from([0, 1, 2]));
+  await writeFile(
+    join(workdir, "oversized.txt"),
+    "x".repeat(MAX_CODE_PREVIEW_LENGTH + 1),
+  );
+  await writeFile(join(workdir, "new.txt"), "new\n");
+  const snapshot = await captureComparison({
+    workdir,
+    from: "HEAD",
+    to: "WORKTREE",
+    mode: "refs",
+  });
+  expect(snapshot.files.map((file) => file.filePath)).toEqual(["new.txt"]);
+  expect(snapshot.files[0]).toMatchObject({
+    beforeContent: "",
+    afterContent: "new\n",
+  });
 });

@@ -1,7 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { isAbsolute, resolve } from "node:path";
 import type { z } from "zod";
+import {
+  isBinaryBytes,
+  isBinaryText,
+  MAX_CODE_PREVIEW_LENGTH,
+  MAX_TEXT_PREVIEW_BYTES,
+} from "../file-preview";
 import type { ComparisonInput, Snapshot } from "../rpc";
 
 /** Argument-array invocation; file content is never passed through a shell. */
@@ -74,6 +80,38 @@ async function content(
   return git(directory, ["show", spec], signal);
 }
 
+/** Byte size of one side of a file, or 0 when that side does not exist. */
+async function sizeOf(
+  directory: string,
+  ref: string,
+  path: string,
+  signal?: AbortSignal,
+): Promise<number> {
+  if (ref === "WORKTREE") {
+    try {
+      return (await stat(resolve(directory, path))).size;
+    } catch (error) {
+      if (error instanceof Error && "code" in error && error.code === "ENOENT")
+        return 0;
+      throw error;
+    }
+  }
+  const spec = ref === "INDEX" ? `:${path}` : `${ref}:${path}`;
+  const exists = Bun.spawn(["git", "cat-file", "-e", spec], {
+    cwd: directory,
+    stdout: "ignore",
+    stderr: "ignore",
+    signal,
+  });
+  if ((await exists.exited) !== 0) return 0;
+  const size = Number.parseInt(
+    await git(directory, ["cat-file", "-s", spec], signal),
+    10,
+  );
+  if (Number.isNaN(size)) throw new Error(`Invalid Git size for ${spec}`);
+  return size;
+}
+
 export async function captureComparison(
   input: z.infer<typeof ComparisonInput>,
   signal?: AbortSignal,
@@ -100,20 +138,52 @@ export async function captureComparison(
     [...args, "--no-renames", "--numstat", "-z", "--", ...filter],
     signal,
   );
-  const files = numstat
-    .split("\0")
-    .filter(Boolean)
-    .map((row) => {
-      const match = /^(\d+|-)\t(\d+|-)\t([\s\S]*)$/.exec(row);
-      if (!match?.[3]) throw new Error("Invalid Git numstat record");
-      if (match[1] === "-")
-        throw new Error(`Binary file cannot be formatted: ${match[3]}`);
-      return {
-        filePath: match[3],
-        additions: Number(match[1]),
-        deletions: Number(match[2]),
-      };
+  const files: Array<{
+    filePath: string;
+    additions: number;
+    deletions: number;
+  }> = [];
+  for (const row of numstat.split("\0").filter(Boolean)) {
+    const match = /^(\d+|-)\t(\d+|-)\t([\s\S]*)$/.exec(row);
+    if (!match?.[3]) throw new Error("Invalid Git numstat record");
+    // Binary files are not displayed in the review viewer.
+    if (match[1] === "-" || match[2] === "-") continue;
+    files.push({
+      filePath: match[3],
+      additions: Number(match[1]),
+      deletions: Number(match[2]),
     });
+  }
+  const captured: Array<{
+    filePath: string;
+    additions: number;
+    deletions: number;
+    beforeContent: string;
+    afterContent: string;
+  }> = [];
+  for (const file of files) {
+    const [fromSize, toSize] = await Promise.all([
+      sizeOf(repoRoot, resolvedFrom, file.filePath, signal),
+      sizeOf(repoRoot, resolvedTo, file.filePath, signal),
+    ]);
+    // Oversized files are not displayed in the review viewer.
+    if (fromSize > MAX_TEXT_PREVIEW_BYTES || toSize > MAX_TEXT_PREVIEW_BYTES)
+      continue;
+    const [beforeContent, afterContent] = await Promise.all([
+      content(repoRoot, resolvedFrom, file.filePath, signal),
+      content(repoRoot, resolvedTo, file.filePath, signal),
+    ]);
+    // Guard against a file turning binary between numstat and capture, and
+    // apply the same character limit the file viewer uses for text previews.
+    if (
+      isBinaryText(beforeContent) ||
+      isBinaryText(afterContent) ||
+      beforeContent.length > MAX_CODE_PREVIEW_LENGTH ||
+      afterContent.length > MAX_CODE_PREVIEW_LENGTH
+    )
+      continue;
+    captured.push({ ...file, beforeContent, afterContent });
+  }
   if (resolvedTo === "WORKTREE") {
     const untracked = await git(
       repoRoot,
@@ -121,23 +191,32 @@ export async function captureComparison(
       signal,
     );
     for (const filePath of untracked.split("\0").filter(Boolean)) {
-      if (!files.some((file) => file.filePath === filePath)) {
-        const text = await content(repoRoot, "WORKTREE", filePath, signal);
-        files.push({
-          filePath,
-          additions: text ? text.replace(/\n$/, "").split("\n").length : 0,
-          deletions: 0,
-        });
+      if (files.some((file) => file.filePath === filePath)) continue;
+      let bytes: Buffer;
+      try {
+        bytes = await readFile(resolve(repoRoot, filePath));
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          "code" in error &&
+          error.code === "ENOENT"
+        )
+          continue;
+        throw error;
       }
+      // Untracked binary and oversized files are not displayed.
+      if (bytes.length > MAX_TEXT_PREVIEW_BYTES || isBinaryBytes(bytes))
+        continue;
+      const text = bytes.toString("utf8");
+      if (text.length > MAX_CODE_PREVIEW_LENGTH) continue;
+      captured.push({
+        filePath,
+        additions: text ? text.replace(/\n$/, "").split("\n").length : 0,
+        deletions: 0,
+        beforeContent: "",
+        afterContent: text,
+      });
     }
-  }
-  const captured = [];
-  for (const file of files) {
-    const [beforeContent, afterContent] = await Promise.all([
-      content(repoRoot, resolvedFrom, file.filePath, signal),
-      content(repoRoot, resolvedTo, file.filePath, signal),
-    ]);
-    captured.push({ ...file, beforeContent, afterContent });
   }
   return {
     id: randomUUID(),

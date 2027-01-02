@@ -148,7 +148,10 @@ or revisits a review. Capture is not an atomic filesystem transaction.
 
 The UI supports HEAD → working copy, base merge-base → working copy, and base
 merge-base → HEAD. The agent additionally accepts Git refs and INDEX comparisons.
-Renames are represented as deletion/addition. Binary comparisons report an error.
+Renames are represented as deletion/addition. Binary files and files over
+100,000 characters on either side are omitted from snapshots rather than
+displayed in the review viewer, using the same binary and text-size checks as
+the file viewer.
 
 `formatComparison` formats both full files with the requested printWidth using
 Prettier, Ruff, rustfmt, or clang-format, reflows supported comments, recomputes line differences and

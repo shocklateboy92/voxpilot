@@ -3,16 +3,17 @@ import { type FileHandle, open, stat } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import {
   formatMiB,
+  isBinaryBytes,
   isMarkdownPath,
   MAX_AUDIO_PREVIEW_BYTES,
   MAX_CODE_PREVIEW_LENGTH,
   MAX_IMAGE_PREVIEW_BYTES,
   MAX_MARKDOWN_PREVIEW_BYTES,
+  MAX_TEXT_PREVIEW_BYTES,
 } from "../file-preview";
 import { AudioPreviewInfo, ImagePreviewInfo } from "../rpc";
 
 const MAX_SNIFF_BYTES = 1024 * 1024;
-const BINARY_SAMPLE_BYTES = 8_000;
 const READ_CHUNK_BYTES = 64 * 1024;
 
 export type FilePreview =
@@ -81,10 +82,7 @@ function textLimits(path: string) {
   const markdown = isMarkdownPath(path);
   return {
     markdown,
-    // At most three UTF-8 bytes per UTF-16 code unit, plus an optional BOM.
-    bytes: markdown
-      ? MAX_MARKDOWN_PREVIEW_BYTES
-      : 3 * MAX_CODE_PREVIEW_LENGTH + 3,
+    bytes: markdown ? MAX_MARKDOWN_PREVIEW_BYTES : MAX_TEXT_PREVIEW_BYTES,
     tooLarge: () =>
       new Error(
         markdown
@@ -122,8 +120,7 @@ async function readText(
   limits: ReturnType<typeof textLimits>,
   signal?: AbortSignal,
 ): Promise<string> {
-  if (sample.subarray(0, BINARY_SAMPLE_BYTES).includes(0))
-    throw new Error("This file contains binary data.");
+  if (isBinaryBytes(sample)) throw new Error("This file contains binary data.");
   const decoder = new TextDecoder("utf-8", { fatal: true });
   const decode = (bytes?: Buffer) => {
     try {
