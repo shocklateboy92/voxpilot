@@ -10,8 +10,14 @@ import {
   normalizeServerUrl,
   requestedServerUrl,
 } from "../../platform/connection-config";
+import {
+  completionSoundEnabled,
+  playCompletionSound,
+  setCompletionSoundEnabled,
+} from "../../platform/completion-sound";
 import { Button } from "../../ui/Button";
 import { FormField } from "../../ui/FormField";
+import { SegmentedControl } from "../../ui/SegmentedControl";
 import { Select } from "../../ui/Select";
 import { TextInput } from "../../ui/TextInput";
 import { clearFileRoute } from "../files/file-links";
@@ -170,6 +176,23 @@ export function ConnectionPage() {
             {wakeSent() ? "Wake request sent" : "Wake host"}
           </Button>
         </Show>
+        <div class="flex flex-col gap-2">
+          <span class="font-semibold">Completion sound</span>
+          <SegmentedControl
+            label="Completion sound"
+            options={["on", "off"] as const}
+            value={completionSoundEnabled() ? "on" : "off"}
+            optionValue={(option) => option}
+            optionLabel={(option) => option}
+            onChange={(value) => {
+              setCompletionSoundEnabled(value === "on");
+              if (value === "on") playCompletionSound();
+            }}
+          />
+          <p class="text-muted">
+            Plays a wooden knock when a response finishes.
+          </p>
+        </div>
       </Show>
     </main>
   );

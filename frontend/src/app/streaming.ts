@@ -4,6 +4,7 @@ import { produce, reconcile } from "solid-js/store";
 import { effectiveAgent } from "../features/chat/agent-selection";
 import { discardComposerDraft } from "../features/chat/create-composer-draft";
 import { selectedModel } from "../features/chat/preferences";
+import { playCompletionSound } from "../platform/completion-sound";
 import type {
   AssistantMessage,
   Event,
@@ -60,6 +61,9 @@ const appliedSnapshots = new Map<string, number>();
 const metadataRequests = new Map<string, number>();
 const pendingRequests = new Map<string, number>();
 const deletedSessions = new Set<string>();
+// Sessions whose completion sound already played for the current run.
+// Cleared when a session starts running again.
+const completionSoundPlayed = new Set<string>();
 const messageRequests = new Map<string, Promise<void>>();
 const dirtyMessages = new Set<string>();
 const pendingContent = new Map<string, ContentEvent[]>();
@@ -368,6 +372,8 @@ function setStatus(
 ): void {
   bump(revisions, sessionID);
   bump(statusRevisions, sessionID);
+  if (status.type === "busy" || status.type === "retry")
+    completionSoundPlayed.delete(sessionID);
   setStore("sessionStatuses", sessionID, reconcile(status));
   if (clearError && status.type === "busy") setError(sessionID, undefined);
 }
@@ -593,7 +599,11 @@ async function reconcileConnection(): Promise<void> {
   ]);
 }
 
-function finishSession(sessionID: string): void {
+function finishSession(sessionID: string, completed = false): void {
+  if (completed && !completionSoundPlayed.has(sessionID)) {
+    completionSoundPlayed.add(sessionID);
+    playCompletionSound();
+  }
   flushContent();
   setStatus(sessionID, { type: "idle" });
   void refreshStatus(sessionID);
@@ -689,11 +699,16 @@ function handleEvent(event: Event): void {
       });
       void refreshMessage(event.data.sessionID, event.data.assistantMessageID);
       break;
-    case "session.status":
+    case "session.status": {
+      const previous = store.sessionStatuses[event.data.sessionID]?.type;
       setStatus(event.data.sessionID, event.data.status);
       if (event.data.status.type === "idle")
-        finishSession(event.data.sessionID);
+        finishSession(
+          event.data.sessionID,
+          previous === "busy" || previous === "retry",
+        );
       break;
+    }
     case "session.execution.started":
       setStatus(event.data.sessionID, { type: "busy" });
       break;
@@ -703,12 +718,19 @@ function handleEvent(event: Event): void {
       break;
     case "session.execution.succeeded":
       setError(event.data.sessionID, undefined);
-      finishSession(event.data.sessionID);
+      finishSession(event.data.sessionID, true);
       break;
     case "session.execution.interrupted":
-    case "session.idle":
       finishSession(event.data.sessionID);
       break;
+    case "session.idle": {
+      const previous = store.sessionStatuses[event.data.sessionID]?.type;
+      finishSession(
+        event.data.sessionID,
+        previous === "busy" || previous === "retry",
+      );
+      break;
+    }
     case "permission.asked":
       void refreshPending(event.data.sessionID);
       break;
