@@ -10,6 +10,7 @@ import {
   normalizeServerUrl,
   requestedServerUrl,
 } from "../../platform/connection-config";
+import { buildVersion } from "../../platform/build-version";
 import {
   completionSoundEnabled,
   playCompletionSound,
@@ -193,6 +194,7 @@ export function ConnectionPage() {
             Plays a wooden knock when a response finishes.
           </p>
         </div>
+        <p class="text-muted">VoxPilot {buildVersion}</p>
       </Show>
     </main>
   );

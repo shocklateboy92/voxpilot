@@ -55,7 +55,7 @@ echo "==> Building plugin"
 echo "==> Installing frontend dependencies"
 ( cd frontend && npm ci --no-audit --no-fund )
 echo "==> Building frontend"
-( cd frontend && npm run build )
+( cd frontend && VITE_VOXPILOT_VERSION="$VERSION" npm run build )
 
 # --- assemble stage -------------------------------------------------------
 echo "==> Assembling tarball contents"

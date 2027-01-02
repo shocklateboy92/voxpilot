@@ -77,6 +77,13 @@ export default defineConfig({
       "@plugin": path.resolve(__dirname, "../plugin/src"),
     },
   },
+  // Release builds set VITE_VOXPILOT_VERSION (see scripts/build-release.sh);
+  // local dev/build runs show "dev".
+  define: {
+    __VOXPILOT_VERSION__: JSON.stringify(
+      process.env.VITE_VOXPILOT_VERSION ?? "dev",
+    ),
+  },
   build: {
     target: "es2022",
     outDir: "dist",
